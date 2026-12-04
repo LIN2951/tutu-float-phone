@@ -1,4 +1,4 @@
-import { timelineEntryKey } from "./memory-classification";
+import { timelineEntryKey, isAutomaticMemoryEvent, rawCoverageForTimeline } from "./memory-classification";
 import { memoryOccurredDay, type SummarySegment } from "./memory-event-meta";
 // lib/memory-summarizer.ts
 // Auto-summarization engine: summarizes short-term events into long-term memories.
@@ -85,15 +85,15 @@ export async function runSummarizationPipeline(
     let allEntries = filterTimelineByAllowedSources(
         options?.selectedEntries ?? loadNativeTimeline(characterId, afterTimestamp ? { afterTimestamp, summaryWatermark: !options?.sinceTimestamp } : undefined),
         config.shortTermAllowedSources,
-    ).filter(entry => entry.customAppId !== "question_box"); // Question box projections are revocable.
+    ).filter(entry => Boolean(options?.selectedEntries) || isAutomaticMemoryEvent(entry)); // Independent events are available only through explicit selection.
 
     if (!options?.selectedEntries && !options?.force) {
         const already = new Set((await loadMemoryEntries(characterId)).flatMap(e => Array.isArray(e.metadata?.summarizedEntryKeys) ? e.metadata.summarizedEntryKeys as string[] : []));
-        allEntries = allEntries.filter(e => !already.has(timelineEntryKey(e)));
+        allEntries = allEntries.filter(e => !already.has(timelineEntryKey(e)) || (e.sourceApp==='moments'&&!!afterTimestamp&&e.timestamp>afterTimestamp)); // The watermark limits an old post to newly added comments/likes.
     }
     allEntries.sort((a,b) => a.timestamp.localeCompare(b.timestamp));
     if (allEntries.length < (options?.selectedEntries ? 1 : 4)) {
-        if (!options?.force) resetEventCounter(characterId);
+        if (!options?.force && !options?.draftOnly && !options?.selectedEntries) resetEventCounter(characterId);
         return { success: false, error: allEntries.length === 0 ? "没有可总结的事件" : "事件不足 4 条" };
     }
 
@@ -101,6 +101,36 @@ export async function runSummarizationPipeline(
     if (!formatted) return { success: false, error: "格式化事件数据失败" };
 
     const { eventsText, earliest, latest } = formatted;
+
+    // A manually selected draft is a user-owned snapshot. It must never advance
+    // automatic counters/deduplication, call embedding, or split into hidden requests.
+    if (options?.selectedEntries && options.draftOnly) {
+        const template = config.summarizationPrompt?.trim() || DEFAULT_SUMMARIZATION_PROMPT;
+        const prompt = template.replace(/\{\{char\}\}/gi, characterName)
+            .replace(/\{\{earliest\}\}/gi, earliest).replace(/\{\{latest\}\}/gi, latest)
+            .replace(/\{\{events\}\}/gi, eventsText);
+        const result = await simpleLLMCall(apiConfig, [{ role: "user", content: prompt }], {
+            temperature: 0.3, label: `手动选择提炼·${characterName}`,
+        });
+        if (result.error || !result.content?.trim() || result.wasTruncated) {
+            return { success: false, error: result.error || "总结为空或被截断，未保存" };
+        }
+        const now = new Date().toISOString();
+        return { success: true, draft: {
+            id: `mem_manual_${crypto.randomUUID()}`, characterId,
+            sourceApp: allEntries[0].sourceApp as MemoryEntry["sourceApp"],
+            type: "long_term", content: result.content.trim(), importance: 0.8,
+            createdAt: now, updatedAt: now,
+            metadata: {
+                origin: "user_manual", manualSelection: true,
+                manualSourceKeys: allEntries.map(timelineEntryKey),
+                rawCoverage: rawCoverageForTimeline(allEntries),
+                sourceSessionIds: [...new Set(allEntries.map(e => e.sessionId || e.groupSessionId).filter(Boolean))],
+                occurredFrom: memoryOccurredDay(allEntries[0].timestamp),
+                occurredTo: memoryOccurredDay(allEntries.map(e => e.occurredTo || e.timestamp).sort().at(-1)!),
+            },
+        } };
+    }
 
     // Separate archive sources and months so deleting one archive cannot revoke unrelated facts.
     const buckets = new Map<string, NativeTimelineEntry[]>();
@@ -166,6 +196,7 @@ export async function runSummarizationPipeline(
         metadata: {
             summarizedEvents: allEntries.length,
             summarizedEntryKeys: allEntries.map(timelineEntryKey),
+            rawCoverage: rawCoverageForTimeline(allEntries),
             summarySegments: segments,
             embeddingModel: embeddingApiConfig ? resolveEmbeddingModel(embeddingApiConfig) : undefined,
             occurredFrom: memoryOccurredDay(allEntries[0].timestamp),

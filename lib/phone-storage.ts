@@ -94,7 +94,17 @@ export function appendPhoneCall(record: PhoneCallRecord): void {
   else state.calls.unshift(record.status === "missed" && record.direction === "incoming" ? { ...record, seenAt: null } : record);
   state.calls = state.calls.slice(0, 500);
   savePhoneState(state);
-  if (idx < 0) queueNativeMemoryUpdate([record.characterId], "phone");
+  if (idx < 0) {
+    // Each consecutive speaking side is one event; a reply round is two,
+    // not one event per synthesized bubble. A missed/empty call is one event.
+    let count = 0;
+    let last: PhoneTranscriptLine["role"] | undefined;
+    for (const line of record.transcript || []) {
+      if (!line.original?.trim()) continue;
+      if (line.role !== last) { count++; last = line.role; }
+    }
+    queueNativeMemoryUpdate([record.characterId], "phone", Math.max(1, count));
+  }
 }
 export function getUnseenMissedCallCount(state: PhoneState = loadPhoneState()): number {
   return state.calls.filter(call => call.status === "missed" && call.direction === "incoming" && call.seenAt === null).length;

@@ -486,3 +486,15 @@
 .calendarSourceName { display:block; width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-size:.82em; line-height:1.5; font-weight:400; }
 
 .noticeSetting { min-height:42px; padding:0 0 6px; border-bottom:1px solid #e8edf1; font-size:.93em; --notice-accent:#1d9bf0; }
+
+.composeTranslation{flex:none;padding:0 0 10px;color:var(--tw-blue)}
+.composeTranslation>summary{font-size:1em;font-weight:700;line-height:1.5;cursor:pointer;color:var(--tw-blue)}
+.composeTranslation>label{display:flex;flex-direction:column;gap:6px;margin-top:8px;font-size:.86em;color:var(--tw-muted)}
+.composeTranslation input{box-sizing:border-box;width:100%;min-width:0;padding:10px 12px;border:1px solid #dce4e9;border-radius:10px;background:transparent;color:inherit;font:inherit;outline-color:var(--tw-blue)}
+
+/* Role-picker folds keep the existing account row design. */
+.npcFold{min-width:0;width:100%;border-bottom:1px solid #e9edf0}.npcFold>summary{padding:11px 16px;font-size:.9em;font-weight:500;color:var(--tw-muted);cursor:pointer;white-space:nowrap}.pickRow{flex-wrap:nowrap}.pickRow>span:has(>small){flex:1;min-width:0}.pickRow b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pickRow small,.dmSearchResult small,.followPerson small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pickRow input[type="checkbox"],.pickRow>button{flex:none}.pickRow>button{white-space:nowrap}.dmSearchResult>span:last-child{flex:1;min-width:0}.dmSearchResult b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.followButton,.followingButton{white-space:nowrap}
+
+.manageRow>span:not(.avatar){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.manageRow>button,.manageCreate{flex:none;white-space:nowrap}.manageCheck input[type="checkbox"],.pickRow input[type="checkbox"]{appearance:none;-webkit-appearance:none;flex:0 0 18px;width:18px;height:18px;min-width:18px;border:1.5px solid #748591;border-radius:50%;margin:0;padding:0;display:inline-grid;place-content:center;background:#fff;box-sizing:border-box}.manageCheck input[type="checkbox"]::before,.pickRow input[type="checkbox"]::before{content:"";width:8px;height:5px;border:solid white;border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg) scale(0)}.manageCheck input[type="checkbox"]:checked,.pickRow input[type="checkbox"]:checked{background:#1d9bf0;border-color:#1d9bf0}.manageCheck input[type="checkbox"]:checked::before,.pickRow input[type="checkbox"]:checked::before{transform:translateY(-1px) rotate(-45deg) scale(1)}.sheetHeader>b{min-width:0;font-size:1em;line-height:1.4}.sheetHeader>button{flex:none}.npcFoldTitle{font-size:.9em;color:var(--tw-muted);padding:10px 0;white-space:nowrap;cursor:pointer}
+
+.app{--app-dialog-title-size:calc(16px * var(--app-text-scale,1));--app-dialog-body-size:calc(14px * var(--app-text-scale,1));--app-dialog-button-size:calc(13px * var(--app-text-scale,1))}

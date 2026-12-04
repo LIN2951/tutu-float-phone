@@ -4,7 +4,7 @@ export default {
     id: "ii-kkt-chat-header-calls",
     name: "kakao经典键位插件",
     apiVersion: 1,
-    version: "0.13.1",
+    version: "0.13.3",
     description: "共通日夜图标、语音快捷入口、玻璃顶底栏与窄菜单；回车发送和翻译展开遵循原生设置。",
     permissions: ["ui"],
   },
@@ -20,6 +20,12 @@ export default {
 .chat-app[data-chat-theme="dark"] .chat-room-wrapper .chat-input-bar[data-ii-kkt-ready="true"] .chat-input-actions img[data-ii-kkt-art] {
   filter: none !important;
 }
+.chat-room-wrapper .chat-input-bar .chat-plus-menu .chat-plus-menu-item[data-chat-mode="face-to-face"][data-active],
+.chat-room-wrapper .chat-input-bar .chat-plus-menu .chat-plus-menu-item[data-chat-mode="face-to-face"][data-active] span,
+.chat-room-wrapper .chat-input-bar .chat-plus-menu .chat-plus-menu-item[data-chat-mode="face-to-face"][data-active] svg {
+  color:#F3CA52 !important; -webkit-text-fill-color:#F3CA52 !important;
+}
+.chat-room-wrapper .chat-input-bar .chat-plus-menu .chat-plus-menu-item[data-chat-mode="face-to-face"][data-active] svg { stroke:#F3CA52 !important; }
 }`;
     document.head.append(palette);
     const stopHeader = installHeader(ctx);
@@ -305,12 +311,29 @@ function installComposer(ctx) {
       queued = true;
       requestAnimationFrame(() => { queued = false; sync(); });
     }
+    // Keep the mobile keyboard/composer in place until the native click is delivered.
+    // Blurring an empty input swaps the summon button for a sticker after 160ms.
+    // Keyboard dismissal can move that button away before touchend/click arrives.
+    const preserveComposerFocus = (event) => {
+      if (!event.cancelable || (typeof event.button === "number" && event.button !== 0)) return;
+      const button = event.target instanceof Element ? event.target.closest("button") : null;
+      const host = button?.closest(".chat-room-wrapper");
+      if (!button || button.disabled || !host || !skinned(host)) return;
+      const native = nativeButtons(host);
+      if (!native || (button !== native.trigger && button !== native.send)) return;
+      const input = host.querySelector('.chat-input-bar[data-ui="input"] .chat-input-textarea');
+      if (doc.activeElement === input) event.preventDefault();
+    };
+    doc.addEventListener("pointerdown", preserveComposerFocus, { capture: true, passive: false });
+    doc.addEventListener("mousedown", preserveComposerFocus, { capture: true, passive: false });
     const observer = new MutationObserver(queueSync);
     observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label", "title", "data-chat-theme", "placeholder", "disabled", "readonly"] });
     window.addEventListener("chat-session-css-updated", queueSync);
     queueSync();
     return () => {
       observer.disconnect();
+      doc.removeEventListener("pointerdown", preserveComposerFocus, true);
+      doc.removeEventListener("mousedown", preserveComposerFocus, true);
       window.removeEventListener("chat-session-css-updated", queueSync);
       for (const [input, cleanup] of cleanups) { cleanup(); cleanups.delete(input); }
       doc.querySelectorAll(".chat-room-wrapper").forEach(clear);

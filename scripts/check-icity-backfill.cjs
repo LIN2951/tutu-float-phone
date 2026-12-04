@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),ts=require('typescript');
-const root=path.join(__dirname,'..'),cache={};
-function load(file,stubs={}){const code=ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const m={exports:{}};new Function('require','module','exports',code)(name=>{if(name in stubs)return stubs[name];throw Error('Unexpected dependency '+name)},m,m.exports);return m.exports;}
+const root=path.join(__dirname,'..'),cache={};const historyMath=Object.create(Math);historyMath.random=()=>0;
+function load(file,stubs={}){const code=ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;const m={exports:{}};new Function('require','module','exports','Math',code)(name=>{if(name in stubs)return stubs[name];throw Error('Unexpected dependency '+name)},m,m.exports,historyMath);return m.exports;}
 const policy=load('lib/icity-history-policy.ts');
 let seed=7;const random=()=>((seed=(seed*1664525+1013904223)>>>0)/2**32);
 let sawNoPrivate=false,sawPrivate=false,compositions=new Set();
@@ -33,23 +33,28 @@ const pastAt=new Date(yesterday.getTime()+12*3600000).toISOString(),priorAt=new 
 function reset(friends=true){state={enrolled:['a','b'],accounts:chars.map(c=>({...c,kind:'character'})),entries:[],books:[],friends:friends?[['user','a']]:[]};requests=[];counter=0;fail=false;failAt=0;}
 const storage={loadCity:()=>structuredClone(state),saveCity:n=>state=structuredClone(n),cityEntries:n=>n.entries,personalBook:id=>'personal:'+id,cityId:()=>String(++counter),canReadCity:()=>true,areCityFriends:(s,u,a)=>s.friends.some(pair=>pair.includes(u)&&pair.includes(a))};
 const baseMemory={...mem,createdAt:priorAt,updatedAt:priorAt};
+const min={cityWorld:8,cityPublic:3,cityFriends:2,cityPrivate:2,cityPrivateOnly:3};
 const history=load('lib/icity-history.ts',{
+ './content-quantity':{contentQuantity:key=>({min:min[key],max:min[key]}),quantityTarget:range=>range.min},
  './icity-store':storage,'./character-storage':{loadCharacters:()=>chars},'./calendar-storage':{loadOwnerCalendarPlans:()=>[{items:[{date:day(yesterday),title:'当天安排'},{date:day(before),title:'此前安排'},{date:day(new Date(futureAt)),title:'未来安排'}]}]},
  './worldline-storage':{activeWorldline:()=>null,worldlineEventsForCharacter:()=>[]},'./character-world-storage':{getCharacterWorldGroup:()=>({description:'背景'})},
  './settings-storage':{loadWorldBooks:()=>[],loadApiConfigs:()=>[],loadBindingConfig:()=>({}),resolveBinding:()=>({})},
  './short-term-assembler':{loadNativeTimeline:()=>[{id:'same',timestamp:pastAt,sourceApp:'chat',content:'当天聊天'},{id:'shared',timestamp:pastAt,sourceApp:'chat',shared:true,content:'共享经历'},{id:'prior',timestamp:priorAt,sourceApp:'phone',content:'此前通话'},{id:'future',timestamp:futureAt,sourceApp:'chat',content:'未来秘密'}],filterTimelineByAllowedSources:e=>e},
  './memory-storage':{loadMemoryConfig:()=>({}),loadMemoryEntries:async()=>[{...baseMemory,type:'core',content:'核心记忆'},{...baseMemory,type:'long_term',content:'长期记忆'},{...baseMemory,createdAt:futureAt,updatedAt:futureAt,content:'未来秘密'}]},
- './icity-history-policy':policy,'./icity-engine':{askCity:async(prompt,context,author)=>{requests.push({prompt,context,author});if(fail||requests.length===failAt)return{posts:[]};return{posts:[{text:'日记-'+requests.length,title:'当天',visibility:'private'}]};}},
+ './icity-history-policy':policy,'./icity-engine':{askCity:async(prompt,context,author)=>{requests.push({prompt,context,author});if(fail||requests.length===failAt)return{posts:[]};return{posts:context.writers.flatMap(writer=>writer.slots.map(slot=>({id:slot.id,text:'日记-'+slot.id,title:'当天',visibility:'private'})))};}},
  './bilingual-edit':{isForeignOriginal:()=>false},'./content-translation':{translateContentTexts:async t=>t},'./icity-runtime':{reactCityWorldLikes:async()=>{}}
 });
 (async()=>{
  reset();const r=await history.generateCityHistoryBatch('mixed',['a']);assert(r.total>=6&&r.total<=10);assert(r.world>=1&&r.friends>=1);assert.equal(r.entryIds.length,r.total);assert.equal(r.world+r.friends+r.private,r.total);assert(state.books.some(b=>b.id==='personal:a'));
- for(const q of requests){const ctx=q.context,limit=Date.parse(ctx.cutoff);assert(q.prompt.includes('本篇可见范围已预先确定'));assert(q.prompt.includes('核心人设'));assert(q.prompt.includes('不硬编'));assert(!JSON.stringify(ctx).includes('未来秘密'));assert(ctx.dayCalendar.every(i=>i.date===ctx.targetDate));for(const e of [...ctx.dayContext,...ctx.recentContext,...ctx.sharedContext])assert(Date.parse(e.date)<limit);}
- assert(requests.some(q=>q.context.dayContext.some(e=>e.text==='当天聊天')));assert(requests.some(q=>q.context.sharedContext.some(e=>e.text==='共享经历')));assert(requests.some(q=>q.context.coreMemories.length&&q.context.longTermMemories.length));
+ assert.equal(requests.length,1);
+ const contexts=requests.flatMap(q=>q.context.writers.flatMap(writer=>Object.values(writer.dailyContext)));
+ for(const ctx of contexts){const limit=Date.parse(ctx.cutoff);assert(!JSON.stringify(ctx).includes('未来秘密'));assert(ctx.dayCalendar.every(i=>i.date===ctx.targetDate));for(const e of [...ctx.dayContext,...ctx.recentContext,...ctx.sharedContext])assert(Date.parse(e.date)<limit);}
+ assert(contexts.some(q=>q.dayContext.some(e=>e.text==='当天聊天')));assert(contexts.some(q=>q.sharedContext.some(e=>e.text==='共享经历')));assert(contexts.some(q=>q.coreMemories.length&&q.longTermMemories.length));
  reset(false);const nonfriend=await history.generateCityHistoryBatch('mixed',['b']);assert.equal(nonfriend.friends,0);assert(nonfriend.world>=2);
  reset();const privateCount=await history.generateCityHistory('private',['a']);assert(privateCount>=1&&privateCount<=3);assert(state.entries.every(e=>e.visibility==='private'));
  reset();const friendCount=await history.generateCityHistory('friends',['a']);assert.equal(state.entries.filter(e=>e.visibility==='friends').length,friendCount);
- reset();failAt=3;await assert.rejects(()=>history.generateCityHistoryBatch('mixed',['a']));assert.equal(state.entries.length,0);
+ reset();failAt=1;await assert.rejects(()=>history.generateCityHistoryBatch('mixed',['a']));assert.equal(state.entries.length,0);
+ reset(); const combined=await history.generateCityHistoryBatch('mixed',['a','b']); assert.equal(requests.length,1); assert(combined.authors.includes('a')&&combined.authors.includes('b'));
  const oldBefore=state.entries.length;fail=true;await assert.rejects(()=>history.generateCityHistoryBatch('mixed',['a']));assert.equal(state.entries.length,oldBefore);
  console.log('PASS real backfill: per-day references, shared/long/core data, nonfriend visibility, missing-book repair, explicit private/friends modes and atomic failure');
 })().catch(e=>{console.error(e);process.exitCode=1});

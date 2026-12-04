@@ -8540,40 +8540,8 @@
   justify-self:center;
 }
 /* 042: preserve Chat context-menu skin but use a legible vertical action list. */
-.call039-native-chat-menu {
-  width:min(252px,calc(100vw - 32px));
-  max-width:calc(100vw - 32px);
-  box-sizing:border-box;
-  align-items:stretch;
-  gap:0;
-  padding:6px 0;
-}
-.call039-native-chat-menu > .flex {
-  display:flex;
-  width:100%;
-  min-width:0;
-}
-.call039-native-chat-menu .ctx-menu-btn {
-  display:block;
-  width:100%;
-  min-height:43px;
-  padding:10px 18px;
-  text-align:center;
-  border-right:0;
-  font-size:calc(13px * var(--app-text-scale,1));
-  line-height:1.35;
-  white-space:normal;
-}
-.call039-native-chat-menu > .flex:not(:last-of-type) {
-  border-bottom:1px solid rgba(255,255,255,.1);
-}
-.call039-native-chat-menu .ctx-menu-btn:not(:last-of-type) {
-  border-right:0;
-}
-
-/* 044 approved Chat transcript menu width; keep for 045 navigation test. */
-.call039-native-chat-menu { width:108px!important; min-width:108px!important; max-width:calc(100vw - 32px)!important; }
-
+.call039-native-chat-menu { width:max-content; min-width:0; box-sizing:border-box; }
+.call039-native-chat-menu .ctx-menu-btn { white-space:nowrap; }
 
 /* Text placeholders use the existing Chat photo width and rounding. */
 .chat-photo-card.unified-text-image{width:180px;max-width:min(180px,62vw);height:auto;min-width:0;aspect-ratio:1;border-radius:12px;overflow:hidden;box-shadow:none}
@@ -8681,3 +8649,99 @@
   scroll-behavior: auto !important;
   will-change: scroll-position;
 }
+
+/* 089: live straight paper fold, only paged TXT/EPUB reading. */
+.reading-fold-stage{touch-action:none;isolation:isolate;}
+.reading-fold-stage .reading-page-surface{background:transparent;}
+.reading-fold-target{z-index:0;pointer-events:none;}
+.reading-fold-paper{position:absolute;inset:0;width:100%;height:100%;z-index:2;pointer-events:none;overflow:hidden;}
+
+/* Folded chat status: overlay only, no change to the scroll flow or inner card layout. */
+.chat-room-wrapper > .chat-state-dialog-mask{position:absolute;left:0;right:0;z-index:65;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:12px 16px;background:var(--c-overlay,rgba(0,0,0,.35));overflow:hidden;animation:chatStateMaskIn .16s ease-out}
+.chat-state-dialog-mask>.chat-state-dialog{box-sizing:border-box;width:min(100%,360px);max-height:100%;overflow-y:auto;overscroll-behavior:contain;min-height:0;padding:16px;background:var(--c-panel,#fff);color:var(--c-text);border-radius:16px;box-shadow:0 8px 30px #0002;animation:chatStateDialogIn .18s ease-out}
+.chat-state-dialog>.chat-status-bare,.chat-state-dialog>.chat-thought-card{margin:0;max-width:100%;width:auto;box-sizing:border-box;animation:none}
+.chat-state-dialog>.chat-status-bare+.chat-thought-card{margin-top:12px}
+.chat-state-dialog>.chat-thought-card{margin-top:6px}
+@keyframes chatStateMaskIn{from{opacity:0}to{opacity:1}}
+@keyframes chatStateDialogIn{from{opacity:0;transform:scale(.98)}to{opacity:1;transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.chat-room-wrapper>.chat-state-dialog-mask,.chat-state-dialog-mask>.chat-state-dialog{animation:none}}
+
+.chat-face-to-face-action{text-align:center;font-style:italic;font-family:inherit;color:#909090;line-height:inherit;white-space:pre-wrap;overflow-wrap:anywhere;padding:4px 16px;background:none;border:0;box-shadow:none;}
+.chat-face-settings{display:flex;flex-direction:column;gap:12px;padding:12px 16px;}
+.chat-face-settings label{display:flex;flex-direction:column;gap:8px;}
+.chat-face-settings input[type=color]{width:36px;height:26px;padding:0;border:0;background:transparent;}
+.chat-face-settings textarea{width:100%;resize:vertical;font-family:inherit;}
+.chat-face-to-face-action[data-selected=true]{background:#F3CA5222;}
+
+/* Shared with the built-in skins/plugin, including already selected older CSS. */
+@layer ii-kkt-room-palette {
+  .chat-room-wrapper .chat-input-bar .chat-plus-menu .chat-plus-menu-item[data-chat-mode="face-to-face"][data-active],
+  .chat-room-wrapper .chat-input-bar .chat-plus-menu .chat-plus-menu-item[data-chat-mode="face-to-face"][data-active] span,
+  .chat-room-wrapper .chat-input-bar .chat-plus-menu .chat-plus-menu-item[data-chat-mode="face-to-face"][data-active] svg {
+    color: #F3CA52 !important;
+    -webkit-text-fill-color: #F3CA52 !important;
+  }
+  .chat-room-wrapper .chat-input-bar .chat-plus-menu .chat-plus-menu-item[data-chat-mode="face-to-face"][data-active] svg { stroke: #F3CA52 !important; }
+}
+
+/* Mode marker stays on the native trigger when a skin/plugin replaces its icon. */
+.chat-room-wrapper .chat-input-bar [data-chat-plus-trigger]{position:relative!important;overflow:visible!important}
+.chat-room-wrapper .chat-input-bar[data-face-to-face-active="true"] [data-chat-plus-trigger]::after{
+  content:""!important;position:absolute!important;display:block!important;
+  width:6px!important;height:6px!important;top:0!important;right:0!important;
+  border-radius:50%!important;background:#F3CA52!important;pointer-events:none!important;
+}
+
+/* Optional Chat call visual settings — off leaves original rules untouched. */
+.call-visual-editor{border-top:1px solid var(--c-card-border);}
+.call-visual-editor .menu-item{min-width:0;gap:10px;}
+.call-visual-editor .menu-right{min-width:0;}
+.call-visual-subsection{border-top:1px solid var(--c-card-border);}
+.call-visual-range .ui-slider{width:clamp(60px,25vw,120px);min-width:0;}
+.call-visual-range .menu-desc{white-space:nowrap;min-width:40px;text-align:right;}
+.call-visual-preset{min-width:0;width:42%;}
+.call-visual-preset-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;}
+[data-call-visual="video"] .videocall-bg-blur{filter:blur(var(--cv-bg-blur)) brightness(var(--cv-bg-brightness));opacity:var(--cv-bg-opacity);transform:scale(var(--cv-bg-scale));}
+[data-call-visual="video"] .vc-line,[data-call-visual="voice"] .chat-call-person-card{--cv-surface-bg:var(--cv-other-bg);--cv-surface-text:var(--cv-other-text);--cv-surface-radius:var(--cv-other-radius);--cv-surface-shadow:var(--cv-other-shadow);}
+[data-call-visual="video"] .vc-line[data-role="user"],[data-call-visual="voice"] .chat-call-person-card:nth-child(2){--cv-surface-bg:var(--cv-my-bg);--cv-surface-text:var(--cv-my-text);--cv-surface-radius:var(--cv-my-radius);--cv-surface-shadow:var(--cv-my-shadow);}
+[data-call-visual="video"] .call039-transcript .vc-glass-bubble{background:var(--cv-surface-bg);color:var(--cv-surface-text);border-radius:var(--cv-surface-radius);box-shadow:var(--cv-surface-shadow);}
+[data-call-visual="video"] .vc-glass-bubble :is(.vc-original,.vc-translation,.vc-bubble-right,.vc-play){color:var(--cv-surface-text);}
+[data-call-visual="video"] .call039-transcript .vc-original{font-size:calc(12px * var(--app-text-scale,1));}
+[data-call-visual="video"] .call039-transcript .vc-translation{font-size:calc(11px * var(--app-text-scale,1));}
+[data-call-visual="video"] :is(.vc-compose-shell,.call039-voice-compose){background:var(--cv-input-bg);color:var(--cv-input-text);border-radius:var(--cv-input-radius);box-shadow:var(--cv-input-shadow);}
+[data-call-visual="video"] :is(.vc-compose-shell,.call039-voice-compose) input{color:var(--cv-input-text);font-size:calc(12px * var(--app-text-scale,1));}
+[data-call-visual="video"] :is(.vc-compose-shell,.call039-voice-compose) input::placeholder{color:var(--cv-input-text);opacity:.65;}
+.chat-call-visual-background{position:absolute;inset:0;background-size:cover;background-position:center;pointer-events:none;filter:blur(var(--cv-bg-blur));opacity:var(--cv-bg-opacity);transform:scale(var(--cv-bg-scale));}
+[data-call-visual="voice"] .chat-single-voice-layout{position:relative;background:transparent;}
+[data-call-visual="voice"] .chat-call-person-card{background:var(--cv-surface-bg);color:var(--cv-surface-text);border-radius:var(--cv-surface-radius);box-shadow:var(--cv-surface-shadow);}
+[data-call-visual="voice"] .chat-call-person-card :is(.call-speech-original,.call-speech-translation,.chat-call-user-line,.chat-call-card-footer,.call-speech-audio,.chat-call-line-menu){color:var(--cv-surface-text);}
+[data-call-visual="voice"] .chat-call-person-card .call-speech-translation{opacity:.78;}
+[data-call-visual="voice"] .chat-call-new-controls>button,[data-call-visual="voice"] .chat-call-new-top>button{background:var(--cv-button-bg);color:var(--cv-button-text);}
+[data-call-visual="video"] :is(.gcall-video-tile,.gcall-video-tile-self)>img{filter:blur(var(--cv-bg-blur));opacity:var(--cv-bg-opacity);}
+[data-call-visual="video"] :is(.gcall-video-tile,.gcall-video-tile-self) .chat-call-visual-background{filter:blur(var(--cv-bg-blur));}
+
+/* 088: same production call surfaces in a measured, inert local preview. */
+.call-visual-preview{position:sticky;top:0;z-index:25;background:var(--c-page-body-bg);padding:8px 12px;border-bottom:1px solid var(--c-card-border);}
+.call-visual-preview-head{display:flex;align-items:center;gap:6px;margin-bottom:6px;font-size:calc(12px * var(--app-text-scale,1));color:var(--c-text-title);}
+.call-visual-preview-head select{margin-left:auto;min-width:0;max-width:55%;background:var(--c-input);color:var(--c-text-title);border-radius:7px;padding:3px 6px;font:inherit;}
+.call-visual-preview-viewport{position:relative;height:clamp(260px,46dvh,400px);overflow:hidden;background:var(--c-input);border-radius:12px;}
+.call-visual-preview-frame{position:absolute;left:50%;top:50%;transform-origin:center;overflow:hidden;border-radius:18px;pointer-events:none;}
+.call-visual-preview-note{margin:5px 0 0;text-align:center;font-size:calc(10px * var(--app-text-scale,1));color:var(--c-icon);}
+
+/* Folded Chat call records: speech follows ordinary Chat skins; actions stay centered. */
+.chat-vc-group-border .chat-folded-call-row { width:100%; margin:0; }
+.chat-vc-group-border .chat-folded-call-row:has(.chat-folded-call-action) { justify-content:center!important; }
+.chat-vc-group-border .chat-folded-call-row:has(.chat-folded-call-action) .chat-folded-call-content { width:100%; max-width:95%; align-items:center; }
+.chat-vc-group-border .chat-folded-call-action { width:100%; text-align:center; font-style:italic; font-size:calc(12px * var(--app-text-scale,1)); line-height:1.65; color:var(--c-icon,#777); white-space:pre-wrap; overflow-wrap:anywhere; background:none; border:0; box-shadow:none; }
+.chat-app[data-chat-theme="dark"] .chat-vc-group-border .chat-folded-call-action {color:#bcbcbc;}
+
+/* Keep expanded photo controls on the same sender-relative side as the folded deck. */
+.chat-photo-deck-expanded{display:flex;flex-direction:row;align-items:center;gap:7px;max-width:100%;min-width:0}
+.chat-photo-deck-expanded--mine{flex-direction:row-reverse}
+.chat-photo-deck-expanded .chat-photo-deck-grid{flex:0 1 auto;min-width:0;max-width:min(74vw,250px)}
+.chat-photo-deck-expanded .chat-photo-deck-item{max-width:100%}
+.chat-photo-deck-expanded .chat-photo-deck-item .chat-photo-card-image{max-width:100%}
+.chat-photo-deck-expanded>.chat-photo-deck-toggle{align-self:center;flex:0 0 auto;margin:0}
+
+.ctx-menu.chat-voice-action-menu > .flex {justify-content:center;}
+.ctx-menu.chat-voice-action-menu .ctx-menu-btn {padding-inline:clamp(4px,1.5vw,8px);white-space:nowrap;min-height:26px;}

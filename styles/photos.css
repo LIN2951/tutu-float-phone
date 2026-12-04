@@ -477,6 +477,8 @@
 }
 
 .photos-character-chip {
+  box-sizing: border-box;
+  min-width: 0;
   max-width: 100%;
   border: 1px solid rgba(60, 60, 67, 0.12);
   border-radius: 999px;
@@ -487,6 +489,18 @@
   background: #f7f7f9;
   color: #111114;
   font-size: calc(12px * var(--app-text-scale, 1));
+}
+
+.photos-character-chip > .photos-character-avatar,
+.photos-character-chip > svg {
+  flex-shrink: 0;
+}
+
+.photos-character-chip > span:not(.photos-character-avatar) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .photos-character-chip.is-selected {
@@ -1023,7 +1037,7 @@
 .photos-grid-item img {-webkit-user-drag:none;pointer-events:none}
 .photos-grid-item.is-dragging {opacity:.45;touch-action:none}
 .photos-grid-item.is-drop-target {outline:3px solid #68a7f8;outline-offset:-3px;transform:scale(.96)}
-.photos-grid-origin {position:absolute;left:4px;bottom:4px;padding:3px 5px;background:#0009;border-radius:5px;color:white;font-size:10px;max-width:95%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.photos-generation-prompt { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 
 /* 016: centered dialogs, with one compact name/save row. */
 .photos-sheet-backdrop{align-items:center;justify-content:center;padding:24px 18px}
@@ -1034,8 +1048,6 @@
 .photos-album-create .photos-edit-row>span{font-size:11px;color:#85858c}.photos-album-create .photos-edit-row input{width:100%;min-width:0;flex:1;padding:10px;border-radius:7px;background:#eaeaec}
 .photos-album-create .photos-organize-actions{margin:18px 0 0;padding:0;flex-shrink:0;gap:4px}
 .photos-album-create .photos-organize-actions>button{padding:10px 14px;border-radius:7px;background:#e1e9f3;color:#537ca3}
-
-.photos-generation-prompt { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
 
 /* 053: Generated-image inspector uses Photos' own compact typography.
    Keep long prompts readable without inheriting oversized global text rules. */
@@ -1071,3 +1083,5 @@
 .photos-app.photos-detail-view .photos-stack-preview {
   font-size: calc(12px * var(--app-text-scale, 1));
 }
+
+.photos-grid-origin {position:absolute;left:4px;bottom:4px;padding:3px 5px;background:#0009;border-radius:5px;color:white;font-size:10px;max-width:95%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

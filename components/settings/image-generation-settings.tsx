@@ -16,13 +16,13 @@ import { loadCharacters } from "@/lib/character-storage";
 import type { Character } from "@/lib/character-types";
 import type { UserIdentity } from "./user-identity";
 import { getChatImageFromIndexedDB, saveChatImageToIndexedDB } from "@/lib/chat-asset-storage";
+import { isAndroidApp } from "@/lib/android-runtime";
 import {
     fetchImageGenerationModels,
     fetchNovelAiModels,
     filterLikelyImageModels,
     generateImageFromConfiguredApi,
 } from "@/lib/image-generation-service";
-import { isAndroidApp } from "@/lib/android-runtime";
 import { Alert } from "@/components/ui/feedback";
 import { Input, Select, Textarea, Toggle } from "@/components/ui/form";
 import { ConfirmDialog, ContentDialog } from "@/components/ui/modal";
@@ -81,15 +81,6 @@ export function ImageGenerationSettings() {
     const [cropViewport, setCropViewport] = useState({ width: 0, height: 0 });
     const cropContainerRef = useRef<HTMLDivElement | null>(null);
     const cropDragRef = useRef<{ pointerId: number; startX: number; startY: number; cropX: number; cropY: number } | null>(null);
-    const characterListRef = useRef<HTMLDivElement | null>(null);
-    const characterScrollDragRef = useRef<{
-        pointerId: number;
-        startY: number;
-        startScrollTop: number;
-        maxScroll: number;
-        maxThumbTravel: number;
-    } | null>(null);
-    const [characterScrollMetrics, setCharacterScrollMetrics] = useState({ scrollTop: 0, clientHeight: 0, scrollHeight: 0 });
     const [models, setModels] = useState<string[]>([]);
     const [isFetchingModels, setIsFetchingModels] = useState(false);
     const [naiModels, setNaiModels] = useState<string[]>(NOVELAI_COMMON_MODELS);
@@ -187,25 +178,6 @@ export function ImageGenerationSettings() {
             if (testPreviewUrl) URL.revokeObjectURL(testPreviewUrl);
         };
     }, [testPreviewUrl]);
-
-    const syncCharacterScrollMetrics = useCallback(() => {
-        const list = characterListRef.current;
-        if (!list) return;
-        setCharacterScrollMetrics({
-            scrollTop: list.scrollTop,
-            clientHeight: list.clientHeight,
-            scrollHeight: list.scrollHeight,
-        });
-    }, []);
-
-    useEffect(() => {
-        const frame = window.requestAnimationFrame(syncCharacterScrollMetrics);
-        window.addEventListener("resize", syncCharacterScrollMetrics);
-        return () => {
-            window.cancelAnimationFrame(frame);
-            window.removeEventListener("resize", syncCharacterScrollMetrics);
-        };
-    }, [characters, syncCharacterScrollMetrics]);
 
     const persist = useCallback((next: ImageGenerationSettingsType) => {
         setSettings(next);
@@ -480,50 +452,12 @@ export function ImageGenerationSettings() {
         if (cropDragRef.current?.pointerId === event.pointerId) cropDragRef.current = null;
     };
 
-    const handleCharacterScrollPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-        const list = characterListRef.current;
-        const track = event.currentTarget.parentElement?.getBoundingClientRect();
-        const thumb = event.currentTarget.getBoundingClientRect();
-        if (!list || !track) return;
-        event.preventDefault();
-        event.currentTarget.setPointerCapture(event.pointerId);
-        characterScrollDragRef.current = {
-            pointerId: event.pointerId,
-            startY: event.clientY,
-            startScrollTop: list.scrollTop,
-            maxScroll: Math.max(0, list.scrollHeight - list.clientHeight),
-            maxThumbTravel: Math.max(1, track.height - thumb.height),
-        };
-    };
-
-    const handleCharacterScrollPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
-        const drag = characterScrollDragRef.current;
-        const list = characterListRef.current;
-        if (!drag || !list || drag.pointerId !== event.pointerId) return;
-        const delta = event.clientY - drag.startY;
-        list.scrollTop = Math.max(0, Math.min(drag.maxScroll, drag.startScrollTop + delta / drag.maxThumbTravel * drag.maxScroll));
-        syncCharacterScrollMetrics();
-    };
-
-    const handleCharacterScrollPointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
-        if (characterScrollDragRef.current?.pointerId === event.pointerId) characterScrollDragRef.current = null;
-    };
-
     const referenceSubjects = [
         ...userIdentities.map(identity => ({ id: `user:${identity.id}`, name: identity.name, avatar: identity.avatarUrl || "", isUser: true })),
         ...characters.map(character => ({ id: character.id, name: character.name, avatar: character.avatar, isUser: false })),
     ];
     const selectedCharacter = referenceSubjects.find(character => character.id === selectedCharacterId) || null;
     const selectedReference = selectedCharacter ? referenceFor(selectedCharacter.id) : undefined;
-    const characterListOverflows = characterScrollMetrics.scrollHeight > characterScrollMetrics.clientHeight + 1;
-    const characterScrollThumbPercent = characterListOverflows
-        ? Math.max(14, characterScrollMetrics.clientHeight / characterScrollMetrics.scrollHeight * 100)
-        : 100;
-    const characterScrollTopPercent = characterListOverflows
-        ? (characterScrollMetrics.scrollTop / Math.max(1, characterScrollMetrics.scrollHeight - characterScrollMetrics.clientHeight))
-            * (100 - characterScrollThumbPercent)
-        : 0;
-
     return (
         <div className="flex flex-col gap-6 pb-8">
             <div className="flex items-center">
@@ -832,13 +766,13 @@ export function ImageGenerationSettings() {
                             </div>
                         </div>
 
-                        <div className="flex flex-col gap-1">
+                        {!isAndroidApp() && <div className="flex flex-col gap-1">
                             <label className="menu-desc ml-1">请求方式</label>
                             <Select value={activeOpenAiPreset.requestMode} onChange={(event) => updateOpenAiPreset({ requestMode: event.target.value as ImageGenerationSettingsType["requestMode"] })}>
                                 <option value="server">服务端转发（推荐，可避免跨域报错）</option>
                                 <option value="direct">浏览器直连（需接口允许 CORS 跨域）</option>
                             </Select>
-                        </div>
+                        </div>}
 
                         <div className="flex flex-col gap-1">
                             <label className="menu-desc ml-1">Base URL</label>
@@ -1066,25 +1000,26 @@ export function ImageGenerationSettings() {
                         <span className="leading-[1.5]">NovelAI 会使用角色专属特征提示词，但暂不读取参考图；切回 OpenAI 兼容引擎后参考图仍会保留。</span>
                     </Alert>
                 )}
-                <div className="relative">
-                    <div
-                        ref={characterListRef}
-                        className="menu-group max-h-[292px] overflow-y-auto overscroll-contain pr-3"
-                        onScroll={syncCharacterScrollMetrics}
-                    >
-                        {referenceSubjects.length === 0 ? (
-                            <div className="ui-empty py-8">
-                                <Camera size={22} />
-                                <span className="menu-desc">暂无角色。</span>
-                            </div>
-                        ) : referenceSubjects.map((character, index) => {
-                            const preview = referencePreviews[character.id];
-                            const ref = referenceFor(character.id);
-                            return (
-                                <Fragment key={character.id}>
-                                    {(index === 0 || index === userIdentities.length) && (
-                                        <div className="menu-desc px-3 py-2 font-medium">{character.isUser ? "用户身份" : "角色"}</div>
-                                    )}
+                <div
+                    className="menu-group max-h-[292px] overscroll-contain"
+                    style={{ overflowY: "auto", touchAction: "pan-y", scrollbarWidth: "none" }}
+                    role="region"
+                    aria-label="参考图用户身份与角色列表"
+                    tabIndex={0}
+                >
+                    {referenceSubjects.length === 0 ? (
+                        <div className="ui-empty py-8">
+                            <Camera size={22} />
+                            <span className="menu-desc">暂无角色。</span>
+                        </div>
+                    ) : referenceSubjects.map((character, index) => {
+                        const preview = referencePreviews[character.id];
+                        const ref = referenceFor(character.id);
+                        return (
+                            <Fragment key={character.id}>
+                                {(index === 0 || index === userIdentities.length) && (
+                                    <div className="menu-desc px-3 py-2 font-medium">{character.isUser ? "用户身份" : "角色"}</div>
+                                )}
                                 <button
                                     type="button"
                                     className={`menu-item w-full text-left ${selectedCharacterId === character.id ? "bg-[var(--c-input)]" : ""}`}
@@ -1110,27 +1045,9 @@ export function ImageGenerationSettings() {
                                     </span>
                                     <ChevronDown size={16} className={selectedCharacterId === character.id ? "-rotate-90 opacity-70" : "opacity-40"} />
                                 </button>
-                                </Fragment>
-                            );
-                        })}
-                    </div>
-                    {characterListOverflows && (
-                        <div className="pointer-events-auto absolute bottom-3 right-1 top-3 z-10 w-1.5 rounded-full bg-black/10">
-                            <button
-                                type="button"
-                                aria-label="拖动角色列表滚动条"
-                                className="absolute left-0 w-1.5 touch-none rounded-full bg-black/45 shadow-sm"
-                                style={{
-                                    height: `${characterScrollThumbPercent}%`,
-                                    top: `${characterScrollTopPercent}%`,
-                                }}
-                                onPointerDown={handleCharacterScrollPointerDown}
-                                onPointerMove={handleCharacterScrollPointerMove}
-                                onPointerUp={handleCharacterScrollPointerUp}
-                                onPointerCancel={handleCharacterScrollPointerUp}
-                            />
-                        </div>
-                    )}
+                            </Fragment>
+                        );
+                    })}
                 </div>
 
                 {selectedCharacter && (

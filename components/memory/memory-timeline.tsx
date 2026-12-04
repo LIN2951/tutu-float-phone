@@ -31,6 +31,9 @@ export function getMemoryEventSourceTag(evt: NativeTimelineEntry): string {
 
 type ParsedChat = {
     type: "chat";
+    sourceApp?: string;
+    sourceLabel?: string;
+    memoryStream?:string;
     id: string;
     timestamp: string;
     sender: string;
@@ -105,6 +108,7 @@ type TimelineCluster = {
 
 function parseEntry(evt: NativeTimelineEntry, userName: string): ParsedEntry | null {
     const content = evt.content;
+    if(evt.dialogue){const d=evt.dialogue;const labels:Record<string,string>={twitter:'X 私信',sms:'短信',phone:'电话',netflix:'Netflix 观影',xiaohongshu:'小红书私信'};return {type:'chat',id:evt.id,timestamp:evt.timestamp,sender:d.sender,isUser:d.isUser,message:d.original+(d.translated?'\n'+d.translated:''),sourceApp:evt.sourceApp,sourceLabel:labels[evt.sourceApp]||evt.sourceApp,memoryStream:evt.memoryStream};}
 
     // System message: [私聊 ...] message
     if (evt.sourceApp === "chat" && evt.sourceDetail === "system") {
@@ -315,7 +319,7 @@ function buildCluster(entries: ParsedEntry[]): TimelineCluster {
 
     for (const e of entries) {
         if (e.type === "chat") {
-            tagSet.add("聊天");
+            tagSet.add(e.sourceLabel||"聊天");
             pool.push(e.message);
         } else if (e.type === "group") {
             tagSet.add("群聊");
@@ -462,7 +466,7 @@ function ClusterDetail({ cluster }: { cluster: TimelineCluster }) {
                     } else {
                         // chat, group, system all go into chat-group
                         const last = groups[groups.length - 1];
-                        if (last && last.type === "chat-group") {
+                        if (last && last.type === "chat-group" && (last.entries.at(-1)?.type==="chat"?(last.entries.at(-1) as ParsedChat).sourceApp:undefined)===(entry.type==="chat"?entry.sourceApp:undefined)) {
                             last.entries.push(entry);
                         } else {
                             groups.push({ type: "chat-group", entries: [entry] });
@@ -474,6 +478,7 @@ function ClusterDetail({ cluster }: { cluster: TimelineCluster }) {
                         {gi > 0 && <div className="mem-tl-sep" />}
                         {group.type === "chat-group" ? (
                             <div className="mem-tl-chat-group">
+                                {group.entries[0]?.type==="chat"&&group.entries[0].sourceLabel&&<div className="mem-tl-bubble-name">{group.entries[0].sourceLabel}</div>}
                                 {group.entries.map(entry => {
                                     if (entry.type === "system") {
                                         return (
@@ -489,7 +494,7 @@ function ClusterDetail({ cluster }: { cluster: TimelineCluster }) {
                                     const musicMatch = e.message.match(/^\[音乐分享[:：]([^\]]+)\]$/);
                                     if (musicMatch) {
                                         return (
-                                            <div key={e.id} className={`mem-tl-bubble ${e.isUser ? "mem-tl-bubble-r" : "mem-tl-bubble-l"}`}>
+                                            <div key={e.id} data-memory-app={e.type==="chat"?e.sourceApp:undefined} className={`mem-tl-bubble ${e.isUser ? "mem-tl-bubble-r" : "mem-tl-bubble-l"}`}>
                                                 <span className="mem-tl-bubble-name">
                                                     {e.sender}
                                                     {e.type === "group" && <span className="mem-tl-bubble-group">{e.groupName}</span>}
@@ -516,7 +521,7 @@ function ClusterDetail({ cluster }: { cluster: TimelineCluster }) {
                                         );
                                     }
                                     return (
-                                        <div key={e.id} className={`mem-tl-bubble ${e.isUser ? "mem-tl-bubble-r" : "mem-tl-bubble-l"}`}>
+                                        <div key={e.id} data-memory-app={e.type==="chat"?e.sourceApp:undefined} className={`mem-tl-bubble ${e.isUser ? "mem-tl-bubble-r" : "mem-tl-bubble-l"}`}>
                                             <span className="mem-tl-bubble-name">
                                                 {e.sender}
                                                 {e.type === "group" && <span className="mem-tl-bubble-group">{e.groupName}</span>}
@@ -640,7 +645,7 @@ export function MemoryTimeline({ events, userName, activeTags = EMPTY_ACTIVE_TAG
     }, [events, activeTags]);
 
     const clusters = useMemo(() => {
-        const parsed = filteredEvents.map(e => parseEntry(e, userName)).filter((e): e is ParsedEntry => e !== null);
+        const parsed = filteredEvents.flatMap(e => e.dialogueRows?.length?e.dialogueRows.map((d,i)=>parseEntry({...e,id:d.id||e.id+':'+i,timestamp:d.timestamp||e.timestamp,dialogue:d,memoryStream:e.id},userName)):[parseEntry(e,userName)]).filter((e): e is ParsedEntry => e !== null);
         return clusterByTimeGap(parsed);
     }, [filteredEvents, userName]);
 

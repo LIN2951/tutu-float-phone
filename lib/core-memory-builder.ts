@@ -1,4 +1,4 @@
-import { memoryHasRevocableSources, memoryDateLabel } from "./memory-event-meta";
+import { memoryDateLabel } from "./memory-event-meta";
 import type { MemoryEntry } from "./memory-types";
 import { DEFAULT_CORE_MEMORY_PROMPT } from "./memory-types";
 import {
@@ -54,7 +54,6 @@ export async function runCoreMemoryPipeline(
 
     const afterTimestamp = options?.force ? undefined : (getLastCoreSummarizedTimestamp(characterId) ?? undefined);
     const entries = allLongTermEntries
-        .filter(entry => !memoryHasRevocableSources(entry))
         .filter(entry => !afterTimestamp || entry.createdAt > afterTimestamp)
         .map(entry => ({
             id: entry.id,
@@ -128,6 +127,7 @@ export async function runCoreMemoryPipeline(
         updatedAt: now,
         metadata: {
             summarizedLongTermEntries: entries.length,
+            sourceLongTermIds: entries.map(entry => entry.id),
             timeSpan: `${earliest} ~ ${latest}`,
             sourceSessionIds,
         },

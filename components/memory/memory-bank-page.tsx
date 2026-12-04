@@ -1,4 +1,7 @@
 "use client";
+import { ChatMemorySelector } from './chat-memory-selector';
+import { summarizeWeverseLive } from "@/lib/live-world-sync";
+import { loadWeverseState } from "@/lib/weverse-storage";
 
 import { Component, useState, useEffect, useCallback, useMemo, type CSSProperties, type ReactNode } from "react";
 import { Trash2, Zap, Clock, Users, Archive, AlertCircle, Search, Brain, FileText, MoreHorizontal, Plus, Edit3, X, Check, ChevronRight, Filter, type LucideIcon } from "lucide-react";
@@ -14,6 +17,7 @@ import {
     saveMemoryConfig,
     loadMemoryEntriesByType,
     saveMemoryEntry,
+    incrementCoreMemoryCounter,
     deleteMemoryEntry,
     deleteCharacterMemoriesByType,
     getAllCharacterIdsWithMemories,
@@ -23,7 +27,7 @@ import {
 } from "@/lib/memory-storage";
 import { hydrateChatStorage } from "@/lib/chat-storage";
 import { filterTimelineByAllowedSources, loadNativeTimeline, type NativeTimelineEntry } from "@/lib/short-term-assembler";
-import { isSharedMemoryEvent, timelineEntryKey } from "@/lib/memory-classification";
+import { isSharedMemoryEvent, timelineEntryKey, memorySelectionKey } from "@/lib/memory-classification";
 import { memoryDateLabel, validMemoryDate, type SummarySegment } from "@/lib/memory-event-meta";
 import { runSummarizationPipeline } from "@/lib/memory-summarizer";
 import { runCoreMemoryPipeline } from "@/lib/core-memory-builder";
@@ -91,13 +95,16 @@ const MEMORY_SOURCE_OPTIONS: Array<{ key: MemorySourceKey; label: string }> = [
     { key: "diary", label: "手记便签" },
     { key: "xiaohongshu", label: "小红书" },
     { key: "weverse", label: "Weverse" },
+    { key: "netflix", label: "Netflix 观影回传" },
     { key: "interview_magazine", label: "在场访谈" },
     { key: "game", label: "内置小游戏" },
-    { key: "story", label: "剧情小剧场" },
+    { key: "story", label: "剧情" },
     { key: "custom_app", label: "自定义应用" },
 ];
 
 type MemoryEditorState = {
+    sourceApp?: MemoryEntry["sourceApp"];
+    sourceMessageIds?: string[];
     type: MemoryEntry["type"];
     entry?: MemoryEntry;
     content: string;
@@ -214,6 +221,7 @@ export function MemoryBankPage({
     const [expandedId, setExpandedId] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
     const [selecting, setSelecting] = useState(false);
+    const [chatSelectionOpen, setChatSelectionOpen] = useState(false);
     const [pickedEntries, setPickedEntries] = useState<Set<string>>(new Set());
     const [summarizing, setSummarizing] = useState(false);
     const [rebuildingCore, setRebuildingCore] = useState(false);
@@ -348,7 +356,7 @@ export function MemoryBankPage({
     useEffect(() => {
         if(view !== "detail" || !selectedCharId)return;
         const refresh=()=>{void loadDetailData(selectedCharId);};
-        const names = ["worldline-updated", "memory-sources-updated", "weverse-updated"];
+        const names = ["worldline-updated", "memory-sources-updated", "weverse-updated", "netflix-updated"];
         names.forEach(name => window.addEventListener(name, refresh));
         return () => names.forEach(name => window.removeEventListener(name, refresh));
     },[view,selectedCharId,loadDetailData]);
@@ -472,6 +480,12 @@ export function MemoryBankPage({
         saveMemoryConfig(next);
     };
 
+    const saveRawRetention = (key: 'automaticRawRetention' | 'manualRawRetention', value: number) => {
+        if (!Number.isFinite(value)) return;
+        const next = {...config, [key]: Math.max(0, Math.min(key === 'automaticRawRetention' ? 400 : 200, Math.round(value)))};
+        setConfig(next); saveMemoryConfig(next);
+    };
+
     const saveCoreInterval = (value: number) => {
         if (!Number.isFinite(value)) return;
         const nextValue = Math.min(20, Math.max(1, Math.round(value)));
@@ -566,7 +580,7 @@ export function MemoryBankPage({
             const type = memoryEditor.type;
             const source = memoryEditor.entry;
             const contentChanged = !source || source.content.trim() !== content || String(source.metadata?.occurredFrom || "") !== start || String(source.metadata?.occurredTo || "") !== end;
-            const embedding = type === "long_term"
+            const embedding = type === "long_term" && !memoryEditor.metadata?.manualSelection
                 ? (contentChanged ? await maybeBuildManualMemoryEmbedding(type, `${start}${end ? ` — ${end}` : ""} ${content}`) : source?.embedding)
                 : undefined;
             const entry: MemoryEntry = source
@@ -588,7 +602,8 @@ export function MemoryBankPage({
                 : {
                     id: createManualMemoryId(type),
                     characterId: selectedCharId,
-                    sourceApp: "chat",
+                    sourceApp: memoryEditor.sourceApp || "chat",
+                    sourceMessageIds: memoryEditor.sourceMessageIds,
                     type,
                     content,
                     embedding,
@@ -604,6 +619,8 @@ export function MemoryBankPage({
                 };
 
             await saveMemoryEntry(entry);
+            // A confirmed manual long-term entry counts once, without starting an API request here.
+            if (!source && type === 'long_term' && entry.metadata?.manualSelection) incrementCoreMemoryCounter(selectedCharId);
             if (type === "core") {
                 setCoreEntries(prev => source ? prev.map(item => item.id === entry.id ? entry : item) : [...prev, entry]);
             } else {
@@ -728,28 +745,35 @@ export function MemoryBankPage({
 
     const prepareSelectedSummary = async () => {
         if (!selectedCharId || summarizing) return;
-        const selected = [...shortTermEvents, ...sharedEvents].filter(e => pickedEntries.has(timelineEntryKey(e)));
+        const selected = [...new Map([...shortTermEvents, ...sharedEvents].filter(e => (e.sourceApp !== "chat" || e.sourceDetail === "chat_offline") && pickedEntries.has(memorySelectionKey(e))).map(e => [timelineEntryKey(e), e])).values()];
         if (!selected.length) return showNotice("请先选择记录");
         setSummarizing(true);
         try {
             const result = await runSummarizationPipeline(selectedCharId, selectedChar?.name || "角色", { selectedEntries: selected, draftOnly: true });
             if (!result.draft) return showNotice(result.error || "提炼失败");
             const entry = result.draft;
-            setMemoryEditor({ type: "long_term", content: entry.content, occurredFrom: String(entry.metadata?.occurredFrom || ""), occurredTo: String(entry.metadata?.occurredTo || ""), metadata: entry.metadata, segments: entry.metadata?.summarySegments as SummarySegment[] });
+            setMemoryEditor({ sourceApp: entry.sourceApp, type: "long_term", content: entry.content, occurredFrom: String(entry.metadata?.occurredFrom || ""), occurredTo: String(entry.metadata?.occurredTo || ""), metadata: entry.metadata, segments: entry.metadata?.summarySegments as SummarySegment[] });
             setSelecting(false); setPickedEntries(new Set());
         } catch (error) { showNotice(`提炼失败：${String(error)}`); }
         finally { setSummarizing(false); }
     };
-    const renderSelectableTimeline = (events: NativeTimelineEntry[]) => selecting ? (
-        <div className="flex flex-col gap-2">{events.filter(e => !activeTimelineTags.size || activeTimelineTags.has(getMemoryEventSourceTag(e))).map(e => {
-            const key = timelineEntryKey(e);
-            const summarized = longTermEntries.some(m => (m.metadata?.summarizedEntryKeys as string[] | undefined)?.includes(key));
-            return <label key={key} className="g-card" style={{ display: "flex", alignItems: "flex-start", gap: 10, padding: 14 }}>
-                <input type="checkbox" checked={pickedEntries.has(key)} onChange={() => setPickedEntries(prev => { const next = new Set(prev); if (next.has(key)) next.delete(key); else next.add(key); return next; })} />
-                <span style={{ whiteSpace: "pre-wrap", fontSize: 13 }}><small>{e.timestamp.slice(0,10)}{summarized ? " · 已提炼" : ""}</small><br/>{e.content}</span>
-            </label>;
-        })}</div>
-    ) : <MemoryTimeline events={events} userName={resolveUserIdentity(selectedCharId!)?.name || "用户"} activeTags={activeTimelineTags} />;
+    const refreshWeverseMemory = async () => {
+        if (!selectedCharId || summarizing) return;
+        setSummarizing(true);
+        try {
+            const lives = loadWeverseState().lives.filter(l => !l.official && l.status === "ended" && (l.participantPresence.some(p => p.characterId === selectedCharId) || l.viewerPresence.some(p => p.characterId === selectedCharId)));
+            for (const live of lives) await summarizeWeverseLive(live.id, selectedCharId);
+            await loadDetailData(selectedCharId);
+            showNotice(lives.length ? "直播记忆已按实际互动与观看范围同步" : "暂无可同步的直播记忆");
+        } catch (error) { showNotice(`同步失败：${String(error)}`); }
+        finally { setSummarizing(false); }
+    };
+    const renderSelectableTimeline = (events: NativeTimelineEntry[]) => {
+        if(!selecting)return <MemoryTimeline events={events} userName={resolveUserIdentity(selectedCharId!)?.name||"用户"} activeTags={activeTimelineTags}/>;
+        const groups=new Map<string,NativeTimelineEntry[]>();
+        for(const e of events.filter(e=>(e.sourceApp!=="chat"||e.sourceDetail==="chat_offline")&&(!activeTimelineTags.size||activeTimelineTags.has(getMemoryEventSourceTag(e))))){const key=memorySelectionKey(e);groups.set(key,[...(groups.get(key)||[]),e]);}
+        return <div className="flex flex-col gap-2">{[...groups].map(([key,rows])=>{const e=rows[0],checked=pickedEntries.has(key);return <button type="button" key={key} className="g-card text-left" role="checkbox" aria-checked={checked} onClick={()=>setPickedEntries(prev=>{const next=new Set(prev);if(next.has(key))next.delete(key);else next.add(key);return next;})} style={{display:"flex",alignItems:"flex-start",gap:10,padding:12,width:"100%",minWidth:0,boxSizing:"border-box"}}><span aria-hidden="true" style={{flexShrink:0,display:"grid",placeItems:"center",width:20,height:20,borderRadius:"50%",border:"1px solid currentColor",background:checked?"var(--c-accent)":"transparent"}}>{checked&&<Check size={14}/>}</span><span className="ts-14" style={{whiteSpace:"pre-wrap",minWidth:0,flex:1,overflowWrap:"anywhere",textAlign:"left",fontWeight:400,lineHeight:1.65}}><small className="ts-12">{e.timestamp.slice(0,10)} · {getMemoryEventSourceTag(e)}{rows.length>1?` · ${rows.length} 条关联记录`:""}</small><br/>{[...rows].sort((a,b)=>a.timestamp.localeCompare(b.timestamp)).map(r=>r.content).join("\n\n")}</span></button>;})}</div>;
+    };
 
     // ── Detail View ──
     if (view === "detail" && selectedChar) {
@@ -758,9 +782,12 @@ export function MemoryBankPage({
                 {/* Content */}
                 <div className="memory-detail-scroll flex-1 overflow-y-auto flex flex-col gap-2 min-h-0">
                     {(activeTab === "short" || activeTab === "shared") && <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "12px 0" }}>
-                        <button className="ui-btn" onClick={() => { setSelecting(!selecting); if (selecting) setPickedEntries(new Set()); }} disabled={summarizing}>{selecting ? "取消选择" : "选择提炼"}</button>
+                        <button className="ui-btn" onClick={() => setChatSelectionOpen(true)} disabled={summarizing || selecting}>选择 Chat 提炼</button>
+                        <button className="ui-btn" disabled={summarizing} onClick={() => { setSelecting(v => !v); setPickedEntries(new Set()); }}>{selecting ? "取消选择" : "选择其他事件"}</button>
                         {selecting && <button className="ui-btn ui-btn-primary" disabled={!pickedEntries.size || summarizing} onClick={prepareSelectedSummary}>{summarizing ? "提炼中…" : `提炼所选 ${pickedEntries.size} 条`}</button>}
+                        {!selecting && <button className="ui-btn" disabled={summarizing} onClick={refreshWeverseMemory}>{summarizing ? "同步中…" : "同步直播记忆"}</button>}
                     </div>}
+                    {selecting && <p className="ts-12 text-secondary">按完整事件选择，下方展示事件全文。生成草稿后可编辑、确认保存；取消不改变自动总结进度。</p>}
                     <MemoryDetailBoundary>
                     {loading ? (
                         <p className="text-center ts-14 mt-10 text-secondary">
@@ -869,6 +896,10 @@ export function MemoryBankPage({
                 ) : null}
 
                 {/* Manual memory editor */}
+                {chatSelectionOpen && <ChatMemorySelector characterId={selectedCharId!} onClose={() => setChatSelectionOpen(false)} onNotice={showNotice} onDraft={entry => {
+                    setChatSelectionOpen(false);
+                    setMemoryEditor({sourceApp:entry.sourceApp,sourceMessageIds:entry.sourceMessageIds,type:'long_term',content:entry.content,occurredFrom:String(entry.metadata?.occurredFrom || ''),occurredTo:String(entry.metadata?.occurredTo || ''),metadata:entry.metadata});
+                }}/>}
                 {memoryEditor && (() => {
                     const isCore = memoryEditor.type === "core";
                     const isEdit = Boolean(memoryEditor.entry);
@@ -1215,6 +1246,18 @@ export function MemoryBankPage({
                         step={1}
                         onChange={saveCoreInterval}
                     />
+                </div>
+
+                <p className="menu-group-desc mx-2">已提炼原文保留</p>
+                <div className="menu-group">
+                    <MemorySettingsSliderItem icon={Clock} color={BINDING_ACCENTS.api}
+                        label="自动提炼原文保留" desc="最近日常事件；普通聊天每轮计 2，原文不删除"
+                        value={config.automaticRawRetention ?? 200} min={0} max={400} step={10}
+                        onChange={value => saveRawRetention("automaticRawRetention", value)} />
+                    <MemorySettingsSliderItem icon={Archive} color={BINDING_ACCENTS.memory}
+                        label="手动提炼原文保留" desc="最近手动及独立事件；有效总结未召回时仍可读取原文"
+                        value={config.manualRawRetention ?? 40} min={0} max={200} step={5}
+                        onChange={value => saveRawRetention("manualRawRetention", value)} />
                 </div>
 
                 {/* Summarization Prompt Editor */}

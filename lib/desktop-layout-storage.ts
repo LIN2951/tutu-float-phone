@@ -1,7 +1,8 @@
+import { reflowDesktopGrid } from "./desktop-grid-layout";
 import { DOCK_DEFAULT, ICONS, PAGE_1_DEFAULT, PAGE_2_DEFAULT, PAGE_3_DEFAULT, type DesktopIconId, type IconId, type IconPosition } from "@/lib/desktop-config";
 import { isCustomAppIconId } from "@/lib/custom-app-types";
 import { loadInstalledCustomApps } from "@/lib/custom-app-storage";
-import { GRID_COLS, GRID_ROWS, WIDGET_SIZE_CELLS, type WidgetInstance } from "@/lib/widget-types";
+import { GRID_COLS, GRID_ROWS, WIDGET_SIZE_CELLS, normalizeDesktopGrid, type DesktopGridConfig, type WidgetInstance } from "@/lib/widget-types";
 import { kvGet, kvSet, registerKvMigration } from "./kv-db";
 
 export const ICON_LAYOUT_STORAGE_KEY = "ai_phone_icon_layout_v2";
@@ -97,7 +98,7 @@ function flowIconsToPositions(icons: DesktopIconId[], occupied?: boolean[][]): I
 
 export function createDefaultDesktopIconLayout(widgets: WidgetInstance[] = []): DesktopIconLayout {
   // Only fresh/reset layouts are packed. Existing user positions are never rewritten here.
-  const icons = [...new Set<DesktopIconId>([...PAGE_1_DEFAULT, ...PAGE_2_DEFAULT, ...PAGE_3_DEFAULT, "worldline", "novel"])]
+  const icons = [...new Set<DesktopIconId>([...PAGE_1_DEFAULT, ...PAGE_2_DEFAULT, ...PAGE_3_DEFAULT, "worldline", "novel", "netflix"])]
     .filter(id => !DOCK_DEFAULT.includes(id as IconId));
   const layout = { page1: [], page2: [] } as DesktopIconLayout;
   let index = 0;
@@ -117,7 +118,6 @@ function normalizePage(raw: unknown, folderIds?: Set<string>): IconPosition[] {
   const knownIcons = new Set<string>(Object.keys(ICONS));
   const customIconIds = getInstalledCustomIconIds();
   const seenIds = new Set<DesktopIconId>();
-  const seenCells = new Set<string>();
   const result: IconPosition[] = [];
 
   for (const item of raw) {
@@ -136,30 +136,28 @@ function normalizePage(raw: unknown, folderIds?: Set<string>): IconPosition[] {
       !migratedId
       || (!knownIcons.has(migratedId) && !customIconIds.has(migratedId) && !folderIds?.has(migratedId))
       || row < 1
-      || row > GRID_ROWS
+      || !Number.isInteger(row)
       || col < 1
-      || col > GRID_COLS
+      || !Number.isInteger(col)
     ) {
       continue;
     }
 
     const iconId = migratedId;
-    const cellKey = `${row},${col}`;
-    if (seenIds.has(iconId) || seenCells.has(cellKey)) {
+    if (seenIds.has(iconId)) {
       continue;
     }
 
     seenIds.add(iconId);
-    seenCells.add(cellKey);
     result.push({ id: iconId, row, col });
   }
 
   return result;
 }
 
-export function normalizeDesktopIconLayout(raw: unknown, folderIds?: Set<string>): DesktopIconLayout {
+export function normalizeDesktopIconLayout(raw: unknown, folderIds?: Set<string>, grid: DesktopGridConfig = normalizeDesktopGrid({ rows: GRID_ROWS, cols: GRID_COLS })): DesktopIconLayout {
   if (!raw || typeof raw !== "object") {
-    return createDefaultDesktopIconLayout();
+    return reflowDesktopGrid(createDefaultDesktopIconLayout(), [], grid).layout;
   }
 
   const candidate = raw as Record<string, unknown>;
@@ -167,7 +165,7 @@ export function normalizeDesktopIconLayout(raw: unknown, folderIds?: Set<string>
   for (const pageKey of getDesktopPageKeys(candidate)) {
     normalized[pageKey] = normalizePage(candidate[pageKey], folderIds);
   }
-  return normalized;
+  return reflowDesktopGrid(normalized, [], grid).layout;
 }
 
 export function writeDesktopIconLayout(layout: DesktopIconLayout, folderIds?: Set<string>): DesktopIconLayout {
@@ -484,3 +482,22 @@ export function ensureNativeNovelIcon(
   }
   return { layout, changed: false };
 }
+
+export function ensureNativeNetflixIcon(
+  layout: DesktopIconLayout, widgets: WidgetInstance[] = [], dock: DesktopIconId[] = [], folders: DesktopFolderMap = {},
+): { layout: DesktopIconLayout; changed: boolean } {
+  const present = new Set<string>(dock);
+  for (const item of getDesktopIconLayoutItems(layout)) present.add(item.id);
+  for (const folder of Object.values(folders)) folder.icons.forEach(id => present.add(id));
+  if (present.has("netflix")) return { layout, changed: false };
+  const next = { ...layout } as DesktopIconLayout;
+  for (let page = 1; page <= 50; page++) {
+    const key = getDesktopPageKey(page); const icons = next[key] ?? []; const occupied = buildWidgetOccupancy(widgets, page);
+    for (const icon of icons) if (icon.row >= 1 && icon.row <= GRID_ROWS && icon.col >= 1 && icon.col <= GRID_COLS) occupied[icon.row - 1][icon.col - 1] = true;
+    const cells = Array.from({ length: GRID_ROWS * GRID_COLS }, (_, i) => [Math.floor(i / GRID_COLS) + 1, i % GRID_COLS + 1]);
+    const cell = cells.find(([row,col]) => !occupied[row-1]?.[col-1]); if (!cell) continue;
+    next[key] = [...icons, { id: "netflix", row: cell[0], col: cell[1] }]; return { layout: next, changed: true };
+  }
+  return { layout, changed: false };
+}
+

@@ -1,3 +1,4 @@
+import {withBatchReport,batchReportOf,formatBatchReport} from './generation-batch-result';
 import {calendarWorldlineContext} from "./calendar-worldline-context";
 import { calendarGenerationPrompt } from "./calendar-generation-prompt";
 import type { Character } from "./character-types";
@@ -206,6 +207,7 @@ async function resolveCalendarAssemblerInput(
 
   const memConfig = loadMemoryConfig();
   let coreMemories = "";
+  let memoryRecallEntries: import("./memory-types").MemoryEntry[] = [];
   let longTermMemories = "";
   let recentBlocks: import("./short-term-assembler").RecentBlock[] = [];
   let unifiedRecentItems: import("./short-term-assembler").UnifiedRecentItem[] = [];
@@ -221,7 +223,7 @@ async function resolveCalendarAssemblerInput(
       retrieveMemoriesForPrompt(ownerId, wbActivationContext, memConfig).catch(() => []),
     ]);
     coreMemories = formatCoreMemories(coreResults);
-    longTermMemories = formatLongTermMemories(longResults);
+    longTermMemories = formatLongTermMemories(longResults); memoryRecallEntries = longResults;
   }
 
   const scheduleSummary = options?.replaceRange
@@ -239,7 +241,7 @@ async function resolveCalendarAssemblerInput(
     appId: "calendar",
     scheduleSummary,
     coreMemories,
-    longTermMemories,
+    longTermMemories, memoryRecallEntries,
     worldBookActivationContext: wbActivationContext || undefined,
     recentBlocks,
     unifiedRecentItems,
@@ -294,8 +296,10 @@ function parseRangeScheduleResponse(
     items?: Array<Record<string, unknown>>;
     sharedItems?: Array<Record<string, unknown>>;
   };
+  if(!root||typeof root!=="object"||Array.isArray(root))throw Error("日程结果格式不正确，原日程已保留");
   const chosen = new Set(request.characterIds);
   const byOwner = new Map<string, CalendarScheduleItem[]>();
+  let returned=0,kept=0,discarded=false;
   const ownerNames = new Map(owners.map(owner => [owner.id, owner.name]));
   const normalizedName = (value: unknown) => String(value || "").trim().toLocaleLowerCase().replace(/[\s　]+/g, "");
   const idsByName = new Map<string, string[]>();
@@ -309,7 +313,10 @@ function parseRangeScheduleResponse(
     const matches = idsByName.get(normalizedName(reference)) || [];
     return matches.length === 1 && chosen.has(matches[0]) ? matches[0] : undefined;
   };
-  const normalize = (rows: Array<Record<string, unknown>> | undefined) => normalizeGeneratedScheduleItems((rows || []).flatMap(row => {
+  const normalize = (rows: Array<Record<string, unknown>> | undefined) => {
+    const input=Array.isArray(rows)?rows:[];returned+=input.length;
+    const valid=normalizeGeneratedScheduleItems(input.flatMap(row => {
+    if(!row||typeof row!=="object"||Array.isArray(row))return [];
     const date = String(row.date || "");
     const startTime = normalizeTime(String(row.startTime || ""));
     const endTime = row.kind==="milestone" ? startTime : normalizeTime(String(row.endTime || ""));
@@ -321,40 +328,43 @@ function parseRangeScheduleResponse(
       ? busyLevelValue as 1 | 2 | 3 | 4
       : undefined;
     return [{ encounterScene: typeof row.encounterScene === "string" ? row.encounterScene.slice(0,100) : undefined, visibility: row.visibility === "public" ? "public" as const : "private" as const, kind: row.kind === "milestone" ? "milestone" as const : "event" as const, contentDescription: typeof row.contentDescription === "string" ? row.contentDescription.slice(0,4000) : undefined, publicAt: typeof row.publicAt === "string" ? row.publicAt : undefined, date, startTime, endTime, location: String(row.location || ""), title, emoji: String(row.emoji || ""), ...(busyLevel ? { busyLevel } : {}) }];
-  }));
+  }));kept+=valid.length;return valid;};
   const responseCharacters = Array.isArray(root.characters) ? root.characters : [];
   for (const entry of responseCharacters) {
+    if(!entry||typeof entry!=="object"){discarded=true;returned++;continue;}
     const ownerId = resolveOwnerId(entry.characterId) || resolveOwnerId(entry.characterName) || resolveOwnerId(entry.name) || resolveOwnerId(entry.id)
       // A single-person response is unambiguous even when the model substitutes a display name or omits the ID.
       || (request.characterIds.length === 1 ? request.characterIds[0] : undefined);
-    if (!ownerId) continue;
-    byOwner.set(ownerId, normalize(entry.items));
+    if (!ownerId || !Array.isArray(entry.items)) {discarded=true;returned+=Array.isArray(entry.items)?entry.items.length:1;continue;}
+    byOwner.set(ownerId, [...(byOwner.get(ownerId)||[]),...normalize(entry.items)]);
   }
   if (!responseCharacters.length && Array.isArray(root.items) && request.characterIds.length === 1) {
     byOwner.set(request.characterIds[0], normalize(root.items));
   }
-  const missingOwners = request.characterIds.filter(id => !byOwner.has(id));
-  if (missingOwners.length) throw new Error("AI 返回的日程没有正确对应到所有所选角色，请重试。");
-  for (const id of request.characterIds) if (!byOwner.has(id)) byOwner.set(id, []);
-  for (const row of root.sharedItems || []) {
+  // Missing owners stay untouched; never create an empty replacement for them.
+  for (const row of Array.isArray(root.sharedItems)?root.sharedItems:[]) {
+    if(!row||typeof row!=="object"){discarded=true;returned++;continue;}
     const participants = Array.isArray(row.participantIds)
       ? Array.from(new Set(row.participantIds.map(resolveOwnerId).filter((id): id is string => Boolean(id))))
       : [];
     const allowed = request.mode === "together" && request.sharedPairs.some(pair =>
       pair.length === participants.length && participants.every(id => chosen.has(id)) && pair.every(id => participants.includes(id)));
-    if (participants.length < 2 || !allowed) continue;
+    if (participants.length < 2 || !allowed) {discarded=true;returned++;continue;}
     const normalized = normalize([row]);
     if (!normalized.length) continue;
     const groupId = `calendar_shared_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const shared = { ...normalized[0], sharedGroupId: groupId, sharedCharacterIds: participants };
     for (const id of participants) byOwner.set(id, [...(byOwner.get(id) || []), { ...shared, id: `calendar_item_${Date.now()}_${Math.random().toString(36).slice(2, 8)}` }]);
   }
-  return Array.from(byOwner, ([ownerId, items]) => ({ ownerId, items }));
+  const missingOwners = request.characterIds.filter(id => !byOwner.has(id));
+  if(!byOwner.size || (returned>0 && !kept))throw Error('没有可保存的有效日程，原日程已保留。');
+  const output=withBatchReport(Array.from(byOwner, ([ownerId, items]) => ({ ownerId, items })),{returned,invalid:returned-kept,kept});
+  return Object.assign(output,{incomplete:discarded||missingOwners.length>0||kept<returned,missingOwners:missingOwners.length});
 }
 
 export async function generateCalendarScheduleRange(
   request: CalendarRangeGenerationRequest,
-): Promise<{ success: boolean; error?: string; generatedCount?: number; pendingCount?: number }> {
+): Promise<{ success: boolean; error?: string; generatedCount?: number; pendingCount?: number; batchNotice?: string }> {
   if (!request.characterIds.length || request.characterIds.length > 3) return { success: false, error: "一次请选择 1 到 3 位角色。" };
   if (request.fromDate > request.toDate) return { success: false, error: "结束日期不能早于开始日期。" };
   const ids = Array.from(new Set(request.characterIds));
@@ -449,8 +459,8 @@ export async function generateCalendarScheduleRange(
     const rawText = await sendLLMRequest(resolved[0].apiConfig, resolved[0].preset, messages, resolved[0].regexes,
       { characterName: `日历批量:${owners.map(owner => owner.name).join("、")}` }, { appId: "calendar", appTags: ["calendar"] });
     const generated = parseRangeScheduleResponse(rawText, { ...request, characterIds: ids }, owners.map(owner => ({ id: owner.id, name: owner.name })));
-    const applied = applyGeneratedCalendarRange(generated, request.fromDate, request.toDate, request.existingMode);
-    return { success: true, generatedCount: applied.saved, pendingCount:applied.pending };
+    const applied = applyGeneratedCalendarRange(generated, request.fromDate, request.toDate, generated.incomplete?"supplement":request.existingMode);
+    return { success: true, generatedCount: applied.saved, pendingCount:applied.pending,batchNotice:formatBatchReport(batchReportOf(generated)!)+(generated.missingOwners?`另有 ${generated.missingOwners} 位角色未返回可对应的日程。`:" ")+(generated.incomplete?"本批仅补充有效日程，原有安排已保留。":"") };
 
   } catch (error) {
     const err = error as ChatEngineError | Error;

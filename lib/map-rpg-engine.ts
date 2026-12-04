@@ -1048,7 +1048,7 @@ async function buildCompanionDeclarePromptPayload(
 
   const llmMessages = assemblePromptPayload({
     character, history: truncatedHistory, preset, worldBooks, regexes, userIdentity, appId: "adventure",
-    longTermMemories, coreMemories,
+    longTermMemories, coreMemories, memoryRecallEntries: memResults || [],
     recentBlocks, unifiedRecentItems, worldBookActivationContext: wbActivationContext,
     affinity: overrideAffinity !== undefined ? String(overrideAffinity) : undefined,
     chatBilingualInstruction: buildAdventureCharacterBilingualInstruction(

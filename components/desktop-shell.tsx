@@ -1,4 +1,5 @@
 "use client";
+import { installKeepAlive } from "@/lib/keep-alive";
 import {SocialNotificationRuntime} from "@/components/social/app-notifications";
 import {preparePhoneOpening,discardPhoneOpening} from '@/lib/phone-opening';
 import {PhoneInspectionManager} from "@/components/chat/phone-inspection-manager";
@@ -128,10 +129,11 @@ import {
   resolveActiveIconSkins,
   type ThemeProfile
 } from "@/lib/theme-types";
-import { GRID_COLS, GRID_ROWS, WIDGET_SIZE_CELLS, WIDGET_CATALOG, type WidgetInstance, type WidgetType } from "@/lib/widget-types";
+import { GRID_COLS, GRID_ROWS, WIDGET_SIZE_CELLS, WIDGET_CATALOG, normalizeDesktopGrid, setDesktopGridDimensions, fitDesktopGridToWidgets, type WidgetInstance, type WidgetType } from "@/lib/widget-types";
 import { buildOccupancyGrid, canPlaceWidget, placeWidget, createDefaultWidgets, loadWidgets, saveWidgets, loadDIYTemplates, saveDIYTemplates } from "@/lib/widget-storage";
 import {
   createDefaultDesktopIconLayout,
+  normalizeDesktopIconLayout,
   getDesktopIconLayoutItems,
   getDesktopPageKey,
   getDesktopPageKeys,
@@ -153,7 +155,9 @@ import {
   ensureNativeQuestionBoxIcon,
   ensureNativeWorldlineIcon,
   ensureNativeNovelIcon,
+  ensureNativeNetflixIcon,
 } from "@/lib/desktop-layout-storage";
+import { reflowDesktopGrid } from "@/lib/desktop-grid-layout";
 import { WidgetRenderer } from "@/components/widgets/widget-renderer";
 import type { DIYWidgetTemplate } from "@/lib/widget-types";
 import { DebugPromptPanel } from "@/components/debug-prompt-panel";
@@ -173,6 +177,9 @@ import { installChatSoundListener, playChatSoundOnce, setMiniChatSoundSessionId,
 import { setMascotContext } from "@/lib/mascot-context";
 import { DESKTOP_WIDGETS_CHANGED_EVENT } from "@/lib/mascot-events";
 const BrowserApp = lazy(() => import("@/components/browser/browser-app").then(m => ({ default: m.BrowserApp })));
+const NetflixApp = lazy(() => import("./netflix/netflix-app").then(m => ({ default: m.NetflixApp })));
+import { NetflixPauseBubble } from "./netflix/netflix-pause-bubble";
+import {captureRecentPreview,DesktopRecents,DesktopHomeBar,type RecentApp,type RecentPreview} from "./desktop-recents";
 import { sendBrowserNotification } from "@/lib/browser-notification";
 import type { ChatSharePayload } from "@/lib/chat-share";
 import { completePendingMcpOAuthCallback } from "@/lib/tool-executor";
@@ -531,8 +538,9 @@ function migratePageV1(raw: unknown, defaults: IconId[], pageWidgets: WidgetInst
 
 function normalizeLayout(raw: unknown, widgets: WidgetInstance[], dockIds: Set<DesktopIconId> = new Set(), folders: DesktopFolderMap = {}): DesktopLayout {
   if (!raw || typeof raw !== "object") return createDefaultDesktopIconLayout(widgets);
-  const candidate = raw as Record<string, unknown>;
   const folderIds = new Set(Object.keys(folders));
+  const grid = normalizeDesktopGrid({rows: GRID_ROWS, cols: GRID_COLS});
+  const candidate = reflowDesktopGrid(normalizeDesktopIconLayout(raw, folderIds, grid), widgets, grid).layout;
   const maxPage = Math.max(
     2,
     ...Object.keys(candidate).map(getDesktopPageNumber),
@@ -839,20 +847,7 @@ function pointerToGridCell(
 }
 
 function sanitizeWidgetsForLayout(_layout: DesktopLayout, widgets: WidgetInstance[]): WidgetInstance[] {
-  const normalized: WidgetInstance[] = [];
-  const pageNumbers = getDesktopPageKeysForState(_layout, widgets).map(getDesktopPageNumber);
-
-  for (const page of pageNumbers) {
-    for (const w of widgets.filter((widget) => widget.page === page)) {
-      // Widget-only collision: pass empty icons so icons don't block widget placement
-      const grid = buildOccupancyGrid([], normalized, page);
-      if (canPlaceWidget(grid, w.size, w.row, w.col)) {
-        normalized.push(w);
-      }
-    }
-  }
-
-  return normalized;
+  return reflowDesktopGrid({page1: [], page2: []}, widgets, normalizeDesktopGrid({rows: GRID_ROWS, cols: GRID_COLS})).widgets;
 }
 
 function sameWidgetOrder(a: WidgetInstance[], b: WidgetInstance[]): boolean {
@@ -971,16 +966,11 @@ function getKeyboardTargetRect(element: HTMLElement): KeyboardTargetRect {
   };
 }
 
-function useAndroidCaretKeyboardLift() {
+function useMobileCaretKeyboardLift() {
   useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return;
 
     const root = document.documentElement;
-    if (!/Android/i.test(navigator.userAgent)) {
-      root.style.removeProperty("--mobile-keyboard-lift");
-      return;
-    }
-
     const mobileMq = window.matchMedia(MOBILE_SHELL_MQ);
     const viewport = window.visualViewport;
     let focusedElement: HTMLElement | null = null;
@@ -1006,7 +996,10 @@ function useAndroidCaretKeyboardLift() {
         return;
       }
 
-      if(element.closest('.city-editor')){applyLift(0);return;}
+      if (element.closest(".city-editor, .ti-overlay")) {
+        applyLift(0);
+        return;
+      }
       const keyboardTop = viewport.offsetTop + viewport.height;
       const keyboardInset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
       const targetRect = getKeyboardTargetRect(element);
@@ -1017,6 +1010,14 @@ function useAndroidCaretKeyboardLift() {
         return;
       }
 
+      const shell = element.closest(".phone-shell-wrap");
+      if (!shell) {
+        applyLift(0);
+        if (targetRect.bottom + gap > keyboardTop) {
+          element.scrollIntoView({ block: "center", inline: "nearest" });
+        }
+        return;
+      }
       const naturalBottom = targetRect.bottom + currentLift;
       const neededLift = Math.max(0, naturalBottom + gap - keyboardTop);
       applyLift(Math.min(keyboardInset, neededLift));
@@ -1095,6 +1096,7 @@ const MusicShellOverlays = memo(function MusicShellOverlays({
 });
 
 export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialLockEnabled, initialLockWallpaper }: DesktopShellProps) {
+  useEffect(() => installKeepAlive(), []);
   useEffect(()=>{const e=new Event("rabbit-inspection-runtime-start");window.dispatchEvent(e);},[]);
   useEffect(() => {
     const openTogether = () => {
@@ -1108,7 +1110,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
   const handleMusicOverlayControllerChange = useCallback((controller: MusicOverlayController | null) => {
     musicOverlayControllerRef.current = controller;
   }, []);
-  useAndroidCaretKeyboardLift();
+  useMobileCaretKeyboardLift();
   const [startupLocked,setStartupLocked] = useState(() => initialLockEnabled ?? loadPhoneLock().enabled);
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const [layout, setLayout] = useState<DesktopLayout>(DEFAULT_LAYOUT);
@@ -1124,7 +1126,38 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
   const [glassPaintPass, setGlassPaintPass] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const reverseVisitState=useReverseVisit();
-  const [activeApp, setActiveApp] = useState<DesktopIconId | null>(null);
+  const [activeApp, setActiveAppState] = useState<DesktopIconId | null>(null);
+  const [recentApps,setRecentApps]=useState<RecentApp[]>([]);
+  const [showRecents,setShowRecents]=useState(false);
+  const currentRecentApp=useRef<DesktopIconId|null>(null);
+  const recentDesktopPreview=useRef<RecentPreview|undefined>(undefined);
+  const setActiveApp=useCallback((value:DesktopIconId|null|((previous:DesktopIconId|null)=>DesktopIconId|null))=>{
+    const previous=currentRecentApp.current;
+    const next=typeof value==="function"?value(previous):value;
+    if(previous===next)return;
+    if(!previous&&next&&shellRef.current?.dataset.recentsEnabled==="true")
+      recentDesktopPreview.current=captureRecentPreview(shellRef.current,true);
+    if(previous&&!isFolderIconId(previous)&&shellRef.current?.dataset.recentsEnabled==="true"&&!shellRef.current.querySelector(".desktop-recents")){
+      const root=shellRef.current;
+      const preview=root?captureRecentPreview(root):undefined;
+      const saved:RecentApp={id:previous,preview};
+      setRecentApps(items=>[saved,...items.filter(item=>item.id!==previous)].slice(0,5));
+    }
+    currentRecentApp.current=next;
+    setShowRecents(false);
+    setActiveAppState(next);
+  },[]);
+  const openRecents=useCallback(()=>{
+    const root=shellRef.current;
+    if(!root||root.dataset.recentsEnabled!=="true")return;
+    const current=currentRecentApp.current;
+    if(current&&!isFolderIconId(current)){
+      const saved:RecentApp={id:current,preview:captureRecentPreview(root)};
+      setRecentApps(items=>[saved,...items.filter(item=>item.id!==current)].slice(0,5));
+    }else recentDesktopPreview.current=captureRecentPreview(root,true);
+    setShowRecents(true);
+  },[]);
+  useAppBack(()=>setShowRecents(false),()=>showRecents,100);
   useEffect(()=>{let cancelled=false,navRevision=0;const timers:ReturnType<typeof setTimeout>[]=[];const fn=(event:Event)=>{const d=(event as CustomEvent).detail||{};if(d.scroll){const root=document.querySelector('[data-active-app]');const targets=Array.from(root?.querySelectorAll<HTMLElement>('*')||[]).filter(e=>e.getClientRects().length&&e.scrollHeight>e.clientHeight+30&&['auto','scroll'].includes(getComputedStyle(e).overflowY));const target=targets.sort((a,b)=>b.clientHeight-a.clientHeight)[0];target?.scrollBy({top:d.scroll*target.clientHeight*.65,behavior:'smooth'});return;}
     if(!d.app)return;const revision=++navRevision;const app=d.app as DesktopIconId;const keys=Object.keys(layoutRef.current);let folderId:string|undefined;let pageIndex=keys.findIndex(key=>(layoutRef.current[key as keyof DesktopLayout]||[]).some(tile=>tile.id===app));
     if(pageIndex<0){folderId=Object.keys(foldersRef.current).find(id=>foldersRef.current[id].icons.includes(app));if(folderId)pageIndex=keys.findIndex(key=>(layoutRef.current[key as keyof DesktopLayout]||[]).some(tile=>tile.id===folderId));}
@@ -1137,6 +1170,8 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
 
   useAppBack(()=>{if(openFolderId)setOpenFolderId(null);else setActiveApp(null);},()=>!!activeApp||!!openFolderId,1);
   const notificationMusic = useMusicControlsOptional();
+  const [netflixVisited,setNetflixVisited]=useState(false);
+  useEffect(()=>{if(activeApp==="netflix")setNetflixVisited(true);},[activeApp]);
   const [chatVisited,setChatVisited]=useState(false),[wvsVisited,setWvsVisited]=useState(false);
   useEffect(()=>{if(activeApp==='chat')setChatVisited(true);if(activeApp==='weverse')setWvsVisited(true);window.dispatchEvent(new CustomEvent('rabbit-app-visibility',{detail:activeApp}));},[activeApp]);
   const [chatLiveToOpen, setChatLiveToOpen] = useState<string | null>(null);
@@ -1381,6 +1416,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
   );
   const [savedTheme, setSavedTheme] = useState<ThemeProfile>(() => initialThemeProfile ?? readInitialThemeProfile());
   const [draftTheme, setDraftTheme] = useState<ThemeProfile>(() => initialThemeProfile ?? readInitialThemeProfile());
+  useEffect(()=>{if(draftTheme.showDesktopRecents!==true){setShowRecents(false);setRecentApps([]);}},[draftTheme.showDesktopRecents]);
   useEffect(() => {
     activeAppRef.current = activeApp;
   }, [activeApp]);
@@ -1443,6 +1479,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
   }, []);
 
   const [themeAssets, setThemeAssets] = useState<Record<string, string>>(() => initialThemeAssets ?? {});
+  const [slotSize, setSlotSize] = useState<number | null>(null);
   const [slotIconWidth, setSlotIconWidth] = useState<number | null>(null);
   const [slotIconHeight, setSlotIconHeight] = useState<number | null>(null);
   const [slotRowStep, setSlotRowStep] = useState<number | null>(null);
@@ -1746,6 +1783,14 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
   const phoneThemeStyle = useMemo<CSSProperties>(() => {
     return {} as CSSProperties;
   }, []);
+  useEffect(()=>{
+    if(activeApp||showRecents||!desktopReady||draftTheme.showDesktopRecents!==true)return;
+    const frame=requestAnimationFrame(()=>{
+      const root=shellRef.current;
+      if(root&&!currentRecentApp.current)recentDesktopPreview.current=captureRecentPreview(root,true);
+    });
+    return()=>cancelAnimationFrame(frame);
+  },[activeApp,showRecents,desktopReady,draftTheme,themeAssets,layout,dock,currentPageIndex]);
   const wallpaperStyle = useMemo<CSSProperties>(() => {
     if (!wallpaperDataUrl) {
       return { backgroundColor: "#ffffff" };
@@ -1774,12 +1819,14 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
   useEffect(() => {
     hydrateKvDb().then(() => {
       const stored = readThemeProfile();
+      const rawWidgets = loadWidgets();
+      stored.desktopGrid = setDesktopGridDimensions(fitDesktopGridToWidgets(stored.desktopGrid, rawWidgets));
       setSavedTheme(stored);
       setDraftTheme(stored);
       setCustomApps(loadInstalledCustomApps());
 
       // Reload widgets + layout after hydration
-      const hydratedWidgets = loadWidgets();
+      const hydratedWidgets = sanitizeWidgetsForLayout({page1: [],page2: []}, rawWidgets);
       setWidgets(hydratedWidgets);
       // Dock loads first so page normalization can keep the two disjoint.
       const hydratedDock = loadDockLayout();
@@ -1799,7 +1846,8 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
           setFolders(sane.folders);
           const withWorldlineBase = ensureNativeWorldlineIcon(withQuestionBox.layout, hydratedWidgets, hydratedDock, sane.folders);
           const withNovel = ensureNativeNovelIcon(withWorldlineBase.layout, hydratedWidgets, hydratedDock, sane.folders);
-          const withWorldline = {layout:withNovel.layout,changed:withWorldlineBase.changed||withNovel.changed};
+          const withNetflix = ensureNativeNetflixIcon(withNovel.layout, hydratedWidgets, hydratedDock, sane.folders);
+          const withWorldline = {layout:withNetflix.layout,changed:withWorldlineBase.changed||withNovel.changed||withNetflix.changed};
           setLayout(withWorldline.layout);
           if (sane.changed || withSms.changed || withTwitter.changed || withPhone.changed || withTheqoo.changed || withQuestionBox.changed || withWorldline.changed) {
             writeDesktopFolders(sane.folders);
@@ -1826,7 +1874,8 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
           const withQuestionBox = ensureNativeQuestionBoxIcon(withTheqoo.layout, hydratedWidgets, hydratedDock, hydratedFolders);
           const withWorldlineBase = ensureNativeWorldlineIcon(withQuestionBox.layout, hydratedWidgets, hydratedDock, hydratedFolders);
           const withNovel = ensureNativeNovelIcon(withWorldlineBase.layout, hydratedWidgets, hydratedDock, hydratedFolders);
-          const withWorldline = {layout:withNovel.layout,changed:withWorldlineBase.changed||withNovel.changed};
+          const withNetflix = ensureNativeNetflixIcon(withNovel.layout, hydratedWidgets, hydratedDock, hydratedFolders);
+          const withWorldline = {layout:withNetflix.layout,changed:withWorldlineBase.changed||withNovel.changed||withNetflix.changed};
           setLayout(withWorldline.layout);
           kvSet(ICON_LAYOUT_STORAGE_KEY, JSON.stringify(withWorldline.layout));
           kvRemove(ICON_LAYOUT_STORAGE_KEY_V1);
@@ -1874,7 +1923,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
 
   // 其他模块（如工坊 agent 装应用）请求把已安装应用的图标摆上桌面
   const handleInstallCustomAppToDesktopRef = useRef<((app: InstalledCustomApp) => void) | null>(null);
-  const handleThemeDesktopChangeRef = useRef<((next: { widgets: WidgetInstance[]; iconLayout: DesktopLayout; dock?: DesktopIconId[]; folders?: DesktopFolderMap }) => void) | null>(null);
+  const handleThemeDesktopChangeRef = useRef<((next: { widgets: WidgetInstance[]; iconLayout: DesktopLayout; dock?: DesktopIconId[]; folders?: DesktopFolderMap; themeProfile?: ThemeProfile }) => void) | null>(null);
   const applyThemeRef = useRef<((next: ThemeProfile) => Promise<void>) | null>(null);
   useEffect(() => {
     const placeHandler = (e: Event) => {
@@ -1895,7 +1944,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
         | { themeProfile?: ThemeProfile; iconLayout?: DesktopLayout; widgets?: WidgetInstance[]; dock?: DesktopIconId[]; folders?: DesktopFolderMap }
         | undefined;
       if (!detail?.themeProfile || !detail.iconLayout || !detail.widgets) return;
-      handleThemeDesktopChangeRef.current?.({ widgets: detail.widgets, iconLayout: detail.iconLayout, dock: detail.dock, folders: detail.folders });
+      handleThemeDesktopChangeRef.current?.({ widgets: detail.widgets, iconLayout: detail.iconLayout, dock: detail.dock, folders: detail.folders, themeProfile: detail.themeProfile });
       void applyThemeRef.current?.(detail.themeProfile);
     };
     window.addEventListener(THEME_PACKAGE_INSTALLED_EVENT, onThemePackage);
@@ -2379,7 +2428,8 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
     if (!notice) {
       return;
     }
-    const timeout = window.setTimeout(() => setNotice(null), 2200);
+    const duration = /本地保存(?:失败|未完成)/.test(notice) ? 8000 : /失败|错误|超时|无法|未成功|error|failed|timeout/i.test(notice) ? 5000 : /生成|刷新|加载/.test(notice) ? 3000 : 2200;
+    const timeout = window.setTimeout(() => setNotice(null), duration);
     return () => window.clearTimeout(timeout);
   }, [notice]);
 
@@ -2548,7 +2598,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
     const builtinIconId = iconId as IconId;
     const meta = ICONS[builtinIconId];
     if (builtinIconId === "resources") setResourcesInitialPage("main");
-    if (builtinIconId === "chat") setChatInitSessionId(null);
+    if (builtinIconId === "chat" && !recentApps.some(item=>item.id==="chat")) setChatInitSessionId(null);
     setActiveApp(builtinIconId);
   }
 
@@ -3686,6 +3736,17 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
   }
 
   async function applyTheme(nextTheme: ThemeProfile): Promise<void> {
+    const grid = normalizeDesktopGrid(nextTheme.desktopGrid);
+    if (grid.rows !== GRID_ROWS || grid.cols !== GRID_COLS) {
+      const packed = reflowDesktopGrid(layoutRef.current, widgetsRef.current, grid);
+      setDesktopGridDimensions(grid);
+      layoutRef.current = packed.layout;
+      widgetsRef.current = packed.widgets;
+      setLayout(packed.layout);
+      setWidgets(packed.widgets);
+      saveWidgets(packed.widgets);
+      kvSet(ICON_LAYOUT_STORAGE_KEY, JSON.stringify(packed.layout));
+    }
     const persisted = writeThemeProfile(nextTheme);
     setSavedTheme(persisted);
     setDraftTheme(persisted);
@@ -3728,7 +3789,8 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
     setCurrentPageIndex((index) => Math.min(index, Math.max(0, trimmedPageCount - 1)));
   }
 
-  function handleThemeDesktopChange(next: { widgets: WidgetInstance[]; iconLayout: DesktopLayout; dock?: DesktopIconId[]; folders?: DesktopFolderMap }): void {
+  function handleThemeDesktopChange(next: { widgets: WidgetInstance[]; iconLayout: DesktopLayout; dock?: DesktopIconId[]; folders?: DesktopFolderMap; themeProfile?: ThemeProfile }): void {
+    if (next.themeProfile) setDesktopGridDimensions(fitDesktopGridToWidgets(next.themeProfile.desktopGrid, next.widgets));
     const normalizedWidgets = sanitizeWidgetsForLayout(next.iconLayout, next.widgets);
     // 对账快照：用户此刻拥有的全部图标（页面 ∪ dock ∪ 文件夹成员）。
     // 导入/恢复默认是整桌替换，替换完谁没了着落就补回页面——
@@ -3855,23 +3917,6 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
         return;
       }
 
-      const firstGlyph = gridEl.querySelector<HTMLElement>(".icon-glyph-box");
-      if (firstGlyph) {
-        const glyphRect = firstGlyph.getBoundingClientRect();
-        if (glyphRect.width > 0) {
-          const roundedIconWidth = Number(glyphRect.width.toFixed(2));
-          setSlotIconWidth((prev) =>
-            prev !== null && Math.abs(prev - roundedIconWidth) < 0.1 ? prev : roundedIconWidth
-          );
-        }
-        if (glyphRect.height > 0) {
-          const roundedIconHeight = Number(glyphRect.height.toFixed(2));
-          setSlotIconHeight((prev) =>
-            prev !== null && Math.abs(prev - roundedIconHeight) < 0.1 ? prev : roundedIconHeight
-          );
-        }
-      }
-
       const computed = window.getComputedStyle(gridEl);
       const rowGap = Number.parseFloat(computed.rowGap || "0");
       /* rect 高度是 border-box（含 padding），网格行轨道只占内容盒；
@@ -3883,6 +3928,17 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
       const gridHeight = gridEl.getBoundingClientRect().height - padY;
       const rowHeight = (gridHeight - (GRID_ROWS - 1) * rowGap) / GRID_ROWS;
       const nextRowStep = rowHeight + rowGap;
+      const gridConfig = normalizeDesktopGrid(draftTheme.desktopGrid);
+      const colGap = parseFloat(computed.columnGap) || 0;
+      const available = gridEl.clientWidth - (parseFloat(computed.paddingLeft)||0) - (parseFloat(computed.paddingRight)||0);
+      if(available > 0 && rowHeight > 0) {
+        const cell = Math.max(12, Math.min(gridConfig.cols === 3 ? 78 : 66, (available - 20 - (GRID_COLS-1)*colGap)/GRID_COLS));
+        const label = gridConfig.hideLabels ? 0 : 20;
+        const glyph = Math.max(10, Math.min(gridConfig.hideLabels ? 66 : 58, cell, rowHeight-label));
+        setSlotSize(Math.floor(cell*100)/100);
+        setSlotIconWidth(Math.floor(glyph*100)/100);
+        setSlotIconHeight(Math.floor(glyph*100)/100);
+      }
       if (nextRowStep <= 0) {
         return;
       }
@@ -3914,7 +3970,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
       window.removeEventListener("resize", onResize);
       observer?.disconnect();
     };
-  }, [activeApp, currentPage, currentPageIndex, currentIcons.length, currentPageWidgets.length]);
+  }, [activeApp, currentPage, currentPageIndex, currentIcons.length, currentPageWidgets.length, draftTheme.desktopGrid?.rows, draftTheme.desktopGrid?.cols, draftTheme.desktopGrid?.hideLabels]);
 
   const getSwipePageWidth = useCallback(() => {
     return swipeLayerRef.current?.getBoundingClientRect().width || shellRef.current?.getBoundingClientRect().width || 390;
@@ -4364,6 +4420,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
       return <StoryApp onClose={() => setActiveApp(null)} />;
     }
 
+    if (activeApp === "netflix") return null;
     if (activeApp === "browser") return <BrowserApp onClose={() => setActiveApp(null)} />;
 
     if (activeApp === "reading") {
@@ -4437,17 +4494,23 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
               className={activeApp ? "phone-shell app-open-shell" : "phone-shell"}
               data-ui="phone-screen"
               data-active-app={activeApp || ""}
+              data-recents-enabled={draftTheme.showDesktopRecents===true?"true":"false"}
               data-app={activeApp || ""}
               data-shadows={Number(draftTheme.cssOverrides["--desktop-global-shadow"] ?? (draftTheme.enableGlobalShadows ? "0.5" : "0")) > 0 ? "on" : "off"}
               data-icon-effect={iconEffect}
               data-widget-effect={widgetEffect}
               data-glass-pass={glassPaintPass % 2}
               data-borders={draftTheme.enableGlobalBorder ? "on" : "off"}
+              data-grid-hide-labels={normalizeDesktopGrid(draftTheme.desktopGrid).hideLabels ? "true" : "false"}
+              data-grid-cols={normalizeDesktopGrid(draftTheme.desktopGrid).cols}
+              data-grid-rows={normalizeDesktopGrid(draftTheme.desktopGrid).rows}
               // 桌面态禁用原生长按菜单：安卓长按图标/组件想拖动时会呼出系统
               // contextmenu 或选中文字，打断拖拽。app 打开时不拦（保留聊天里
               // 长按存图、选中复制等原生能力）。
               onContextMenu={e => { if (!activeApp) e.preventDefault(); }}
               style={{
+                "--desktop-grid-cols": normalizeDesktopGrid(draftTheme.desktopGrid).cols,
+                "--desktop-grid-rows": normalizeDesktopGrid(draftTheme.desktopGrid).rows,
                 "--user-border-color": draftTheme.globalBorderColor,
                 "--desktop-outline-color": resolvedOutlineColor,
                 "--custom-global-stroke": draftTheme.cssOverrides["--desktop-icon-stroke"] || "2.0",
@@ -4501,11 +4564,13 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
                 </div>
               </header>
 
+              <div id="operation-feedback-host" className="operation-feedback-host">
               {notice ? (
-                <aside className="phone-shell-notice" role="status" aria-live="polite">
+                <button type="button" data-notice-priority={notice.includes("本地保存失败")?"urgent":"normal"} className="phone-shell-notice operation-feedback-toast" onClick={()=>setNotice(null)} role="status" aria-live="polite">
                   {notice}
-                </aside>
+                </button>
               ) : null}
+              </div>
 
 
               {customAppUpdatePrompt ? (
@@ -4677,11 +4742,12 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
                           const sid = call.sessionId;
                           kvSet("chat-generating:" + sid, JSON.stringify({ startedAt: Date.now() }));
                           const msgs = loadChatMessages(sid);
+                          const face = sess.faceToFaceEnabled && !sess.isGroup && !sess.isSpectator ? { actions: !!sess.faceToFaceActions } : undefined;
                           generateChatCompletion(sess, msgs, { appTags: ["chat", "text"] }).then(cr => { const text = flattenCompletionResult(cr);
-                            const { parts, stateValues } = parseAIResponse(text, []);
+                            const { parts, stateValues } = parseAIResponse(text, [], face);
                             for (const p of parts) {
                               if (p.mediaType === "voice_call" || p.mediaType === "video_call") continue;
-                              pushChatMessage({ sessionId: sid, role: "assistant", content: p.content, mediaType: p.mediaType, mediaData: p.mediaData });
+                              pushChatMessage({ sessionId: sid, role: "assistant", content: p.content, mediaType: p.mediaType, mediaData: p.mediaData, faceToFaceMode: face ? true : undefined, faceToFaceKind: face ? (p.faceToFaceAction ? "action" : "speech") : undefined });
                             }
                             scheduleFollowUp(sid, 0, stateValues);
                           }).catch(() => {}).finally(() => {
@@ -4757,6 +4823,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
               {musicCustomCss && <style dangerouslySetInnerHTML={{ __html: musicCustomCss }} />}
 
               {(draftTheme.hideTopBar||draftTheme.cssOverrides["--status-island-visibility"]==="hidden")&&(activePhoneCall||activeChatCall)&&<button className="floating-call-status" onClick={()=>{if(activePhoneCall)setActiveApp('phone');else if(activeChatCall)openChatSessionFromNotice(activeChatCall.sessionId);}}>☎ {activePhoneCall?"电话通话中":"Chat 通话中"} · 点击返回</button>}
+              <NetflixPauseBubble visible={activeApp!=="netflix"} onOpen={()=>setActiveApp("netflix")}/>
               <LiveBackgroundWindows onOpen={(app,id)=>{setActiveApp(app);window.setTimeout(()=>window.dispatchEvent(new CustomEvent("wvs-open-live",{detail:id})),60);}}/>
               {/* Music overlays are isolated so playback progress does not rerender the desktop shell. */}
               <MusicShellOverlays
@@ -4840,9 +4907,10 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
                             className={`icon-grid icon-grid-explicit icon-grid-${pageKey}`}
                             aria-label={pageIndex === 0 ? TEXT.ariaDesktopIcons : undefined}
                             style={
-                              slotIconWidth || slotIconHeight || slotRowStep
+                              slotSize || slotIconWidth || slotIconHeight || slotRowStep
                                 ? ({
-                                  ...(slotIconWidth ? { "--slot-icon-width": `${slotIconWidth}px` } : {}),
+                                  ...(slotSize ? { "--slot-size": `${slotSize}px` } : {}),
+                                  ...(slotIconWidth ? { "--slot-icon-width": `${slotIconWidth}px`, "--desktop-glyph-size": `${slotIconWidth}px` } : {}),
                                   ...(slotIconHeight ? { "--slot-icon-height": `${slotIconHeight}px` } : {}),
                                   ...(slotRowStep ? { "--slot-row-step": `${slotRowStep}px` } : {})
                                 } as CSSProperties)
@@ -5028,7 +5096,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
                   </>
                 ) : (
                   <>
-                    <section className="phone-app-pane" style={activeApp === "chat" || activeApp === "weverse" || activeApp === "dwelling" || activeApp === "xiaohongshu" || activeApp === "shopping" || activeApp === "theqoo" || activeApp === toCustomAppIconId("theqoo.float.forum") ? { display: "none" } : undefined}>
+                    <section className="phone-app-pane" style={activeApp === "chat" || activeApp === "weverse" || activeApp === "netflix" || activeApp === "dwelling" || activeApp === "xiaohongshu" || activeApp === "shopping" || activeApp === "theqoo" || activeApp === toCustomAppIconId("theqoo.float.forum") ? { display: "none" } : undefined}>
                       <Suspense fallback={<AppChunkFallback />}>{renderAppBody()}</Suspense>
                     </section>
                     {/* DwellingApp stays mounted while generating — auto-unmounts when idle */}
@@ -5046,6 +5114,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
                   </>
                 )}
                 {(chatVisited||activeApp==="chat")&&<section className="phone-app-pane" style={activeApp!=="chat"?{display:"none"}:undefined}><Suspense fallback={<AppChunkFallback />}><PhoneChatApp onClose={()=>{setActiveApp(null);setActiveChatSession(null);setChatInitSessionId(null);}} initialSessionId={chatInitSessionId} onSessionChange={setActiveChatSession}/></Suspense></section>}
+                {(netflixVisited||activeApp==="netflix")&&<section className="phone-app-pane" style={activeApp!=="netflix"?{display:"none"}:undefined}><Suspense fallback={<AppChunkFallback />}><NetflixApp visible={activeApp==="netflix"} onClose={()=>setActiveApp(null)}/></Suspense></section>}
                 {(wvsVisited||activeApp==="weverse")&&<section className="phone-app-pane" style={activeApp!=="weverse"?{display:"none"}:undefined}><Suspense fallback={<AppChunkFallback />}><WeverseApp visible={activeApp==="weverse"} onClose={()=>setActiveApp(null)} onNotice={setNotice}/></Suspense></section>}
                 {xiaohongshuMounted && (
                   <section className="phone-app-pane" style={activeApp !== "xiaohongshu" ? { display: "none" } : undefined}>
@@ -5201,6 +5270,8 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
                   })}
                 </footer>
               ) : null}
+              {draftTheme.showDesktopRecents===true&&!editMode&&<DesktopHomeBar lift={draftTheme.desktopHomeBarLift??0} onHome={()=>{setShowRecents(false);setActiveApp(null);}} onRecents={openRecents}/>}
+              {showRecents&&draftTheme.showDesktopRecents===true&&<DesktopRecents openingAppId={activeApp??undefined} background={recentDesktopPreview.current} backgroundStyle={wallpaperStyle} apps={recentApps.filter(item=>!!getDesktopIconMeta(item.id as DesktopIconId))} label={id=>getDesktopIconMeta(id as DesktopIconId)?.label||id} renderIcon={id=>{const iconId=id as DesktopIconId;const icon=getDesktopIconMeta(iconId);if(!icon)return null;const skin=activeIconSkins[iconId];const url=(skin?themeAssets[skin]:null)||(icon.customApp&&customAppIconStyles[icon.customApp.id]!=="global"?icon.customApp.iconDataUrl:null);return <span className="recent-icon icon-glyph-box" style={{"--icon-tone":icon.tone} as CSSProperties}>{url?<span className="icon-skin-layer" style={{backgroundImage:`url("${url}")`}}/>:icon.customApp?<CustomAppGlyph seed={icon.label} className="icon-glyph"/>:<IconGlyph id={iconId as IconId} className="icon-glyph"/>}</span>;}} onClose={()=>setShowRecents(false)} onClear={()=>{setRecentApps([]);setShowRecents(false);}} onRemove={id=>setRecentApps(items=>items.filter(item=>item.id!==id))} onOpen={item=>{setShowRecents(false);const id=item.id as DesktopIconId;if(customAppIdFromIconId(id))openApp(id);else setActiveApp(id);}}/>}
               <DebugPromptPanel />
               <QuickActionFloat />
               <ErrorDiagnosticsFloat />

@@ -670,6 +670,7 @@ export function loadApiConfigs(): ApiConfig[] {
 export function saveApiConfigs(configs: ApiConfig[]): void {
     if (typeof window === "undefined") return;
     kvSet(API_CONFIGS_KEY, JSON.stringify(configs.map(normalizeApiConfig)));
+    window.dispatchEvent(new Event("settings-api-configs-updated"));
 }
 
 // --- Voice Configs ──────────────────────────────────────────
@@ -1153,6 +1154,11 @@ export function resolveBinding(
     if (isolatedBrowser && charBinding) applySlot(charBinding.defaults);
     if (appId && config.appDefaults?.[appId]) applySlot(config.appDefaults[appId]!, false);
     if (!isolatedBrowser && charBinding) applySlot(charBinding.defaults);
+
+    // Whole-phone books apply only to non-browser phone generation.
+    if (appId === "checkphone" && config.appDefaults?.checkphone?.worldBookIds?.length) {
+        resolved.worldBookIds = [...config.appDefaults.checkphone.worldBookIds];
+    }
 
     // 角色的专属 APP 覆盖是最精确的一层，优先级最高。
     if (appId && charBinding?.appOverrides[appId]) {

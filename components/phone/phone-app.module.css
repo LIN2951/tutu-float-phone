@@ -63,6 +63,7 @@
 @media(max-height:600px){.callTop{padding-top:35px}.sixControls{gap:8px 20px}.roundBtn{width:48px;height:48px}.callControls{padding-bottom:12px}.callConversation{padding-top:12px}}
 
 /* Telephone settings use the same compact toggle typography as SMS. */
+.modalCard input[type=url]{font-size:calc(14px * var(--app-text-scale,1))}
 .modalCard h2{font-size:calc(19px * var(--app-text-scale,1));font-weight:650;letter-spacing:-.025em}
 .modalCard .settingsToggleRow{display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:space-between!important;gap:12px!important;min-height:48px!important;padding:8px 0;font-size:calc(14px * var(--app-text-scale,1));font-weight:500}
 .modalCard input.settingsSwitch[type=checkbox]{appearance:none;-webkit-appearance:none;flex:none;width:46px!important;height:27px!important;margin:0!important;padding:0!important;border:0!important;border-radius:100px!important;background:#d9dce2!important;position:relative;transition:background .18s ease}
@@ -70,8 +71,6 @@
 .modalCard input.settingsSwitch[type=checkbox]:checked{background:#34c759!important}
 .modalCard input.settingsSwitch[type=checkbox]:checked::after{transform:translateX(19px)}
 
-
-/* 1.6 reviewed public call UI compatibility: append approved call-only styles. */
 /* Resource 039: Phone's approved 1.1 on-call composition. */
 .phone039Call{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;overflow:hidden;background:#29292c}
 .phone039Call .callTop{padding-top:calc(var(--phone-safe-top,48px) + 30px);flex:none}
@@ -99,3 +98,39 @@
 .phone039InputRow button:disabled{opacity:.5}
 .phone039Queued{font-size:10px;margin:0 9px;color:#d2ccd4}
 @media(max-height:640px){.phone039Conversation{top:31%;bottom:115px}.phone039Controls{bottom:12px}.phone039Round{width:51px;height:51px;flex-basis:51px}}
+
+/* Phone: flat single-corner bubbles, on the existing #29292c call background. */
+.phone039Transcript :global(.call039-transcript){gap:10px}
+.phone039Transcript :global(.call039-transcript .vc-line .vc-glass-bubble){
+  width:fit-content;max-width:91%;min-width:104px;padding:10px 12px;border:0;
+  border-radius:21px;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;
+  user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;
+}
+.phone039Transcript :global(.call039-transcript .vc-line[data-role="assistant"] .vc-glass-bubble){
+  background:#e1e2e5;color:#24252a;border-bottom-left-radius:4px;
+}
+.phone039Transcript :global(.call039-transcript .vc-line[data-role="user"] .vc-glass-bubble){
+  background:#555660;color:#fff;border-bottom-right-radius:4px;
+}
+.phone039Transcript :global(.call039-transcript .vc-glass-bubble::before),
+.phone039Transcript :global(.call039-transcript .vc-glass-bubble::after){content:none;display:none}
+.phone039Transcript :global(.call039-transcript .vc-bubble-main){display:flex;align-items:center;gap:9px}
+.phone039Transcript :global(.call039-transcript .vc-bubble-copy){flex:1;min-width:0;display:flex;flex-direction:column;gap:0}
+.phone039Transcript :global(.call039-transcript .vc-original){
+  display:block;min-width:0;color:inherit;font-size:calc(12px * var(--app-text-scale,1));line-height:1.55;overflow-wrap:anywhere;
+}
+.phone039Transcript :global(.call039-transcript .vc-bubble-copy .vc-translation),
+.phone039Transcript :global(.call039-transcript .vc-line[data-role="user"] .vc-bubble-copy .vc-translation){
+  margin:6px 0 0;padding:6px 0 0;font-size:calc(11px * var(--app-text-scale,1));line-height:1.5;
+  border-top:1px solid currentColor;color:inherit;opacity:.78;
+}
+.phone039Transcript :global(.call039-transcript .vc-play){
+  align-self:center;flex:0 0 28px;width:28px;height:28px;min-width:28px;border-radius:50%;
+}
+.phone039Transcript :global(.call039-transcript .vc-line[data-role="assistant"] .vc-play){background:#555660;color:#fff}
+.phone039Transcript :global(.call039-transcript .vc-line[data-role="user"] .vc-play){background:#f4f4f6;color:#34353c}
+.phone039Transcript :global(.call039-transcript .vc-line[data-role="user"] .vc-bubble-main .vc-bubble-copy){order:1}
+.phone039Transcript :global(.call039-transcript .vc-line .vc-bubble-right){color:inherit;opacity:.7}
+.phone039Transcript :global(.call039-transcript .vc-bubble-right:empty){display:none}
+.phone039Transcript :global(.call039-transcript .vc-glass-bubble *),
+.phone039Menu,.phone039Menu *{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}

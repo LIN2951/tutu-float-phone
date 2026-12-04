@@ -450,7 +450,7 @@ export function PhoneCalendarApp({
       return;
     }
     refreshPlans();
-    onNotice?.(result.generatedCount || result.pendingCount
+    onNotice?.(result.batchNotice ? result.batchNotice+`已添加 ${result.generatedCount||0} 条，另有 ${result.pendingCount||0} 条待调整。` : result.generatedCount || result.pendingCount
       ? `已添加 ${result.generatedCount} 条，另有 ${result.pendingCount||0} 条待调整`
       : "AI 本次没有生成值得记录的日程（0 条）");
     } catch(error) { onNotice(`生成失败：${error instanceof Error ? error.message : String(error)}`); }

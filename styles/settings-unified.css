@@ -74,3 +74,29 @@
 .settings-unified .modal-sheet > .modal-header {flex:none}
 .settings-unified .modal-sheet > .modal-body {min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .settings-unified .modal-sheet {animation:modalFadeIn .18s ease-out}
+
+/* Quantity controls share the content-settings typography and text scaling. */
+.settings-unified .content-quantity-settings{font-family:inherit;color:var(--settings-ink)}
+.settings-unified .content-quantity-settings>summary{cursor:pointer;list-style:none}
+.settings-unified .content-quantity-settings>summary::-webkit-details-marker{display:none}
+.settings-unified .content-quantity-settings>summary::after{content:"＋";flex:none;font-weight:400}
+.settings-unified .content-quantity-settings[open]>summary::after{content:"−"}
+.settings-unified .content-quantity-row{display:flex;flex-direction:column;gap:10px;padding:14px 16px;font-family:inherit;font-size:calc(14.4px * var(--app-text-scale,1));line-height:1.5;border-bottom:1px solid var(--settings-border);min-width:0}
+.settings-unified .content-quantity-row:last-child{border-bottom:0}
+.settings-unified .content-quantity-row>strong{font-size:inherit;font-weight:700;overflow-wrap:anywhere}
+.settings-unified .content-quantity-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;min-width:0}
+.settings-unified .content-quantity-fields label{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:calc(12px * var(--app-text-scale,1));font-weight:500}
+.settings-unified .content-quantity-fields input{box-sizing:border-box;width:100%;min-width:0;min-height:40px;padding:9px 10px;font-family:inherit;font-size:calc(14px * var(--app-text-scale,1));line-height:1.4}
+.settings-unified .content-quantity-row>.ui-btn,.settings-unified .settings-prompt-actions>.ui-btn{font-family:inherit;font-size:calc(12px * var(--app-text-scale,1));line-height:1.5;min-height:36px;padding:7px 14px;white-space:normal;overflow-wrap:anywhere}
+.settings-unified .content-quantity-row>.ui-btn{align-self:flex-end}
+.settings-unified .settings-prompt-actions{flex-wrap:wrap}
+.settings-unified .text-image-mask-heading{justify-content:space-between;gap:12px}
+.settings-unified .text-image-mask-heading>span{min-width:0}
+.settings-unified .text-image-mask-toggle{appearance:none;-webkit-appearance:none;flex:none;width:40px;height:24px;min-width:40px;position:relative;margin:0;border:0;border-radius:999px;background:var(--settings-muted);cursor:pointer}
+.settings-unified .text-image-mask-toggle:checked{background:var(--c-success,#34c759)}
+.settings-unified .text-image-mask-toggle::before{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0002;transition:transform .15s}
+.settings-unified .text-image-mask-toggle:checked::before{transform:translateX(16px)}
+.settings-unified .text-image-mask-toggle:disabled{opacity:.5;cursor:wait}
+.settings-unified .text-image-mask-toggle:focus-visible{outline:2px solid var(--settings-ink);outline-offset:3px}
+
+.settings-unified .ai-media-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;text-align:left;font-family:inherit;line-height:1.5;min-width:0}

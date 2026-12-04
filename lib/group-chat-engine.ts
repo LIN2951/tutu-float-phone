@@ -126,6 +126,7 @@ export function annotateGroupHistory(
 
         // For rich-media messages, resolve content from mediaType/mediaData
         // charName = the "other party": for user msgs use recipient or "群聊", for AI msgs use the character's own name
+        if(msg.faceToFaceKind==="action"&&msg.role==="assistant"&&!msg.senderCharacterId)return {...msg,content:faceHistoryText(msg)};
         let content = msg.content;
         if (msg.mediaType) {
             const charName = msg.role === "user"
@@ -134,6 +135,7 @@ export function annotateGroupHistory(
             content = formatRichMediaForHistory(msg, userName, charName, true);
         }
 
+        if (msg.faceToFaceMode) content = "[当时为面对面交流] " + content;
         return {
             ...msg,
             content: `[${senderName}]: ${content}`,
@@ -145,10 +147,25 @@ export function annotateGroupHistory(
  * Parse the LLM output in [角色名]: format into per-character results.
  * Falls back: if no known name prefix found, assigns entire output to the first member.
  */
+import {faceToFaceInstruction,FACE_SCENE_ID,faceHistoryText,splitFaceToFaceText} from "./chat-face-to-face";
+
 export function parseGroupChatResponse(
     text: string,
     nameToId: Map<string, string>,
+    face?: {actions:boolean;streaming?:boolean},
 ): { characterId: string; characterName: string; responseText: string }[] {
+    if (face) {
+        const results: {characterId:string;characterName:string;responseText:string}[] = [];
+        let lastSpeaker = "";
+        for (const segment of splitFaceToFaceText(text,{newFormat:face.actions,streaming:face.streaming})) {
+            if (segment.kind === "action") { if(face.actions) results.push({characterId:FACE_SCENE_ID,characterName:"",responseText:segment.text}); continue; }
+            const prefixes=[...segment.text.matchAll(/^\[([^\]\n]{1,32})\]:/gm)];
+            const speech = !prefixes.length && lastSpeaker ? `[${lastSpeaker}]: ${segment.text}` : segment.text;
+            results.push(...parseGroupChatResponse(speech,nameToId));
+            if(prefixes.length)lastSpeaker=prefixes[prefixes.length-1][1];
+        }
+        return results;
+    }
     const names = [...nameToId.keys()];
     // 通用切分：任何 [名字]: 行都开启新段落——包括被踢成员、冒用的用户名或
     // 幻觉名字。未知名字的段落随后被 nameToId 校验整段丢弃，防止其内容以
@@ -253,7 +270,7 @@ export function buildEditableGroupRoundText(
         .map((result) => {
             const { cleanText } = parseActionTags(result.responseText);
             const cleaned = stripToolTags(cleanText).trim();
-            return cleaned ? `[${result.characterName}]: ${cleaned}` : "";
+            return cleaned ? (result.characterName ? `[${result.characterName}]: ${cleaned}` : cleaned) : "";
         })
         .filter(Boolean)
         .join("\n\n");
@@ -267,7 +284,8 @@ function scheduleGroupMemorySummarization(
 ): void {
     const lastMessage = history[history.length - 1];
     const userEventCount = lastMessage?.role === "user" ? 1 : 0;
-    const totalNewEvents = userEventCount + replyCount;
+    const totalNewEvents = userEventCount + (replyCount > 0 ? 1 : 0);
+    if (loadMemoryConfig().shortTermAllowedSources?.group_chat === false) return;
     if (totalNewEvents <= 0) return;
 
     const uniqueParticipantIds = [...new Set(participantIds)];
@@ -299,6 +317,10 @@ export type GroupChatPromptBuildOptions = {
     activeCall?: ActiveGroupCall;
     /** One-time camera screenshot from an explicitly summoned group video call. */
     attachedImages?: string[];
+    onImagesPrepared?: (count:number) => void;
+    rawBindingAppId?: string;
+    excludeRecentEntryIds?: string[];
+    rawInstruction?: string;
 };
 
 async function buildGroupChatPromptMessages(
@@ -311,7 +333,8 @@ async function buildGroupChatPromptMessages(
     const participantIds = session.participantIds || [];
 
     const bindings = loadBindingConfig();
-    const activeSlot = resolveBinding(bindings, undefined, "group_chat");
+    const bindingApp=options?.rawBindingAppId||"group_chat";
+    const activeSlot = resolveBinding(bindings, undefined, bindingApp);
 
     const apiConfigs = loadApiConfigs();
     const boundConfigId = options?.apiConfigId || activeSlot.apiConfigId;
@@ -332,7 +355,7 @@ async function buildGroupChatPromptMessages(
         ? []
         : (activeSlot.regexIds || []).map(id => allRegexes.find(r => r.id === id)).filter(Boolean) as typeof allRegexes;
 
-    const userIdentity = resolveUserIdentity(undefined, "group_chat");
+    const userIdentity = resolveUserIdentity(undefined, bindingApp);
     const userName = userIdentity?.name ?? "用户";
     const baseAppTags = options?.appTags ?? ["group_chat", "text"];
     // 围观群：追加 spectator tag 激活围观语境条目（tags 子集过滤，老条目不受影响）。
@@ -354,7 +377,7 @@ async function buildGroupChatPromptMessages(
         memberTimeContexts[charId] = memberTimeContext;
         const scheduleSummary = buildCalendarScheduleMarker("character", charId, getWeekStartIso(now));
         const currentSchedule = getCurrentCalendarScheduleForPrompt("character", charId, now);
-        const charSlot = resolveBinding(bindings, charId, "group_chat");
+        const charSlot = resolveBinding(bindings, charId, bindingApp);
         const worldBooks = promptProfile?.enableWorldBooks === false
             ? []
             : (charSlot.worldBookIds || []).map(id => allWorldBooks.find(w => w.id === id)).filter(Boolean) as typeof allWorldBooks;
@@ -362,9 +385,11 @@ async function buildGroupChatPromptMessages(
             userName,
             excludeGroupSessionId: isOfflineMode ? undefined : session.id,
             excludeOfflineSessionId: options?.excludeOfflineSessionId,
+            excludeEntryIds: options?.excludeRecentEntryIds,
             promptTimestampOptions: getPromptTimestampOptionsForTimeContext(memberTimeContext),
         });
         let coreMemories = "", longTermMemories = "";
+        let memoryRecallEntries: import("./memory-types").MemoryEntry[] = [];
         try {
             const [coreResults, results] = await Promise.all([
                 retrieveCoreMemoriesForPrompt(charId, memConfig),
@@ -372,6 +397,7 @@ async function buildGroupChatPromptMessages(
             ]);
             coreMemories = formatCoreMemories(coreResults);
             longTermMemories = formatLongTermMemories(results);
+            memoryRecallEntries = results;
         } catch { /* ignore */ }
         return {
             character,
@@ -380,6 +406,7 @@ async function buildGroupChatPromptMessages(
             currentSchedule,
             coreMemories,
             longTermMemories,
+            memoryRecallEntries,
             currentStateValues: getLatestCharacterStateValues(charId),
         };
     });
@@ -410,6 +437,7 @@ async function buildGroupChatPromptMessages(
         userName,
         excludeGroupSessionId: isOfflineMode ? undefined : session.id,
         excludeOfflineSessionId: options?.excludeOfflineSessionId,
+            excludeEntryIds: options?.excludeRecentEntryIds,
         includeNativeToolHistory: usesNativeActions,
         promptTimestampOptions: groupPromptTimestampOptions,
     });
@@ -573,6 +601,7 @@ async function buildGroupChatPromptMessages(
     }
     if (callKnowledge) llmMessages.push({ role: "system", content: callKnowledge });
     if (options?.activeCall) llmMessages.push({ role: "system", content: groupCallInstruction(options.activeCall, members.map(m => ({ id:m.character.id, name:m.character.name }))) });
+    if(!isOfflineMode&&!options?.callFormatInstruction&&!promptProfile&&activeAppTags.includes("group_chat")&&!activeAppTags.some(t=>t==="voice"||t==="video")){const face=faceToFaceInstruction(loadChatSessions().find(s=>s.id===session.id)??session);if(face)llmMessages.push({role:"system",content:face});}
     appendEmptyGenerateGuardMessage(llmMessages, config, publicHistory);
 
     return { llmMessages, config, preset, regexes, nameToId, memberNames, enabledTools, userName, appTags: activeAppTags };
@@ -877,6 +906,7 @@ export async function generateGroupChatCompletion(
         directorInstruction: options?.directorInstruction,
         activeCall: options?.activeCall,
     });
+    const faceForParse = session.faceToFaceEnabled && !session.isSpectator && !options?.promptProfile && !options?.callFormatInstruction && appTags.includes("group_chat") && !appTags.some(tag => ["offline","voice","video"].includes(tag)) ? {actions:!!session.faceToFaceActions} : undefined;
     // A manually summoned video call may include one temporary camera frame.
     // Only attach it when image recognition is explicitly enabled.
     // Do not save this frame to the group message history.
@@ -982,7 +1012,7 @@ export async function generateGroupChatCompletion(
         // Push text to UI immediately before tool execution (parse per-character for proper avatar/name)
         if (callbacks?.onTextPart) {
             throwIfAborted(options?.signal);
-            const intermediateResults = parseGroupChatResponse(filteredOutput, nameToId);
+            const intermediateResults = parseGroupChatResponse(filteredOutput, nameToId, faceForParse);
             const responseRoundId = createResponseRoundId();
             const editableResponseText = buildEditableGroupRoundText(intermediateResults);
             for (const r of intermediateResults) {
@@ -1145,10 +1175,11 @@ export async function generateGroupChatCompletion(
 
     // Parse final output into per-character results
     throwIfAborted(options?.signal);
-    const parsed = parseGroupChatResponse(finalRawOutput, nameToId);
+    const parsed = parseGroupChatResponse(finalRawOutput, nameToId, faceForParse);
 
     const finalResults: typeof parsed = [];
     for (const r of parsed) {
+        if(r.characterId===FACE_SCENE_ID){finalResults.push(r);continue;}
         const { cleanText, actions } = parseActionTags(r.responseText);
         if (actions.length > 0) {
             throwIfAborted(options?.signal);
@@ -1191,8 +1222,15 @@ export async function generateGroupRawCompletion(
             disableTools: true,
             promptProfile: options?.promptProfile,
             apiConfigId: options?.apiConfigId,
+            rawBindingAppId:options?.rawBindingAppId,
+            excludeRecentEntryIds:options?.excludeRecentEntryIds,
         },
     );
+    if(options?.rawInstruction)llmMessages.push({role:"system",content:options.rawInstruction});
+    const attachedImages=config.enableImageRecognition===true?(options?.attachedImages||[]).filter(url=>/^data:image\//.test(url)):[];
+    if(attachedImages.length)llmMessages.push({role:"user",content:[{type:"text",text:"仅供本轮观影回应的实际截图，按采样顺序。"},...attachedImages.map(url=>({type:"image_url" as const,image_url:{url,detail:options?.appId==='netflix'?"high" as const:"low" as const}}))]});
+    else if(options?.attachedImages?.length&&config.enableImageRecognition!==true)llmMessages.push({role:"system",content:"本次模型未启用图片识别，未收到截图，不得声称看见影片画面。"});
+    options?.onImagesPrepared?.(attachedImages.length);
     const rawOutput = await sendLLMRequest(config, preset, llmMessages, regexes, {
         characterName: `群聊:${session.groupName || "群聊"}`,
     }, {

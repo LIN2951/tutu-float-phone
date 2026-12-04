@@ -111,7 +111,7 @@ export async function buildGameRolePackage(input: {
       ? buildCalendarScheduleMarker("character", input.characterId, getWeekStartIso(new Date()))
       : "",
     coreMemories: coreMemories ? formatCoreMemories(coreMemories) : "",
-    longTermMemories: memories ? formatLongTermMemories(memories) : "",
+    longTermMemories: memories ? formatLongTermMemories(memories) : "", memoryRecallEntries: memories || [],
     worldBookActivationContext: activationContext,
     recentBlocks: shortTerm?.recentBlocks ?? [],
     unifiedRecentItems: shortTerm?.unifiedRecentItems ?? [],

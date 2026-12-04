@@ -2650,3 +2650,65 @@
     transform: translateX(-50%) !important;
   }
 }
+
+/* ===== 088: top background gradient blur and folded call history ===== */
+/* Only the optional KKT conversation skins load this block. */
+:root.chat-room-wrapper[data-offline-mode="false"] > header.page-header.chat-room-main-pane[data-ui="header"]::before {
+  content: "" !important;
+  position: absolute !important;
+  inset: 0 0 -12px !important;
+  z-index: 0 !important;
+  pointer-events: none !important;
+  background: transparent !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+  mask-image: linear-gradient(to bottom,#000 0%,#000 24%,transparent 100%) !important;
+  -webkit-mask-image: linear-gradient(to bottom,#000 0%,#000 24%,transparent 100%) !important;
+}
+:root.chat-room-wrapper[data-offline-mode="false"] > header.page-header .page-header-content {
+  position: relative !important;
+  z-index: 1 !important;
+}
+:root .chat-vc-group-border {
+  display:flex !important;
+  flex-direction:column !important;
+  gap:var(--ii-message-gap,4px) !important;
+  border:0 !important;
+  border-radius:0 !important;
+  background:transparent !important;
+  padding:4px 0 !important;
+}
+:root .chat-vc-group-border .chat-folded-call-row {
+  margin:0 !important;
+  padding:0 !important;
+  min-width:0 !important;
+}
+:root .chat-vc-group-border .chat-folded-call-content { max-width: min(75%,var(--ii-bubble-max-width,286px)) !important; }
+:root .chat-vc-group-border .chat-folded-call-row[data-role="user"] .chat-folded-call-content { align-items:flex-end !important; }
+:root .chat-vc-group-border .chat-folded-call-row[data-role="assistant"] .chat-folded-call-content { align-items:flex-start !important; }
+:root .chat-vc-group-border .chat-folded-call-row:has(.chat-folded-call-action) { justify-content:center !important; }
+:root .chat-vc-group-border .chat-folded-call-row:has(.chat-folded-call-action) .chat-folded-call-content { width:100% !important; max-width:95% !important; align-items:center !important; }
+:root .chat-vc-group-border .chat-folded-call-action {
+  width:100% !important; text-align:center !important; font-style:italic !important;
+  font-size:calc(var(--ii-text-size,13px) * var(--app-text-scale,1)) !important;
+  line-height:1.65 !important; color:var(--c-icon,#777) !important;
+  background:none !important; border:0 !important; box-shadow:none !important;
+  white-space:pre-wrap !important; overflow-wrap:anywhere !important;
+}
+:root .chat-vc-group-border .chat-folded-call-row [data-ui^="bubble-"] {
+  max-width:100% !important;
+  font-size:calc(var(--ii-text-size,13px) * var(--app-text-scale,1)) !important;
+  line-height:var(--ii-text-line-height,1.6) !important;
+  overflow-wrap:anywhere !important;
+}
+
+/* Mode state uses the same yellow in both skins and both themes. */
+@layer ii-kkt-room-palette {
+  :root .chat-input-bar .chat-plus-menu .chat-plus-menu-item[data-chat-mode="face-to-face"][data-active],
+  :root .chat-input-bar .chat-plus-menu .chat-plus-menu-item[data-chat-mode="face-to-face"][data-active] span,
+  :root .chat-input-bar .chat-plus-menu .chat-plus-menu-item[data-chat-mode="face-to-face"][data-active] svg {
+    color:#F3CA52 !important;
+    -webkit-text-fill-color:#F3CA52 !important;
+  }
+  :root .chat-input-bar .chat-plus-menu .chat-plus-menu-item[data-chat-mode="face-to-face"][data-active] svg { stroke:#F3CA52 !important; }
+}

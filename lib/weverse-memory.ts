@@ -6,7 +6,6 @@ import { resolveUserIdentity } from "./settings-storage";
 import { buildWeverseLiveMemory } from "./weverse-live-memory";
 
 const WEV_EVENT_PREFIX = "ai_phone_weverse_events_";
-const MAX_EVENTS_PER_CHARACTER = 120;
 
 registerDynamicPrefix(WEV_EVENT_PREFIX);
 
@@ -15,6 +14,7 @@ export type WeverseProjectionEntry = {
   timestamp: string;
   content: string;
   postId?: string;
+  memoryBatchId?:string;
   commentId?: string;
   shared?: boolean;
   sourceKeys?: string[];
@@ -49,7 +49,7 @@ function loadEventsByKey(key: string): WeverseProjectionEntry[] {
 
 function saveEventsByKey(key: string, events: WeverseProjectionEntry[]): void {
   if (typeof window === "undefined") return;
-  const compacted = [...events].sort((a, b) => a.timestamp.localeCompare(b.timestamp)).slice(-MAX_EVENTS_PER_CHARACTER);
+  const compacted = [...events].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   kvSet(key, JSON.stringify(compacted));
 }
 
@@ -72,10 +72,11 @@ export function recordWeverseArtistPostEvent(input: {
   const timestamp = input.timestamp || new Date().toISOString();
   const name = cleanText(input.characterName, 80) || "角色";
   const community = cleanText(input.communityName, 80) || "Community";
-  const body = cleanText(input.originalBody || input.body, 520);
+  const body = String(input.originalBody || input.body || '').trim();
   if (!body && !input.hasPhoto) return;
   upsert(input.characterId, {
     id: `weverse_post_${input.postId}`,
+    memoryBatchId:input.postId,
     postId: input.postId,
     timestamp,
     content: `[Weverse ${formatChatTimestamp(timestamp)}] ${name}在 WVS 的「${community}」社区发了艺人动态${body ? `：“${body}”` : ""}${input.hasPhoto ? "，并附带了一张照片" : ""}。`,
@@ -91,19 +92,21 @@ export function recordWeverseArtistReplyEvent(input: {
   targetName: string;
   targetBody?: string;
   replyBody: string;
+  memoryBatchId?:string;
   timestamp?: string;
 }): void {
   const timestamp = input.timestamp || new Date().toISOString();
   const name = cleanText(input.characterName, 80) || "角色";
   const target = cleanText(input.targetName, 80) || "粉丝";
-  const reply = cleanText(input.replyBody, 360);
+  const reply = String(input.replyBody||'').trim();
   if (!reply) return;
   upsert(input.characterId, {
     id: `weverse_reply_${input.commentId}`,
+    memoryBatchId:input.memoryBatchId||input.commentId,
     postId: input.postId,
     commentId: input.commentId,
     timestamp,
-    content: `[Weverse ${formatChatTimestamp(timestamp)}] ${name}在「${cleanText(input.communityName, 80) || "Community"}」回复了${target}${input.targetBody ? `的内容“${cleanText(input.targetBody, 220)}”` : ""}，回复：“${reply}”。`,
+    content: `[Weverse ${formatChatTimestamp(timestamp)}] ${name}在「${cleanText(input.communityName, 80) || "Community"}」回复了${target}${input.targetBody ? `的内容“${String(input.targetBody||'').trim()}”` : ""}，回复：“${reply}”。`,
   });
 }
 
@@ -170,7 +173,7 @@ export function loadWeverseProjectionEntries(characterId: string, options?: { af
 }
 
 export function deleteWeverseLiveMemory(liveId: string): void {
-  revokeMemorySources([`wvs:${liveId}`]);
+  // The live and its direct projections are deleted; derived long-term memories remain.
   for (const key of kvKeysWithPrefix(WEV_EVENT_PREFIX)) {
     const characterId = key.slice(WEV_EVENT_PREFIX.length);
     const next = loadEventsByKey(key).filter(e => e.id !== `weverse_live_participant_${liveId}_${characterId}` && e.id !== `weverse_live_viewer_${liveId}_${characterId}` && e.id !== `weverse_live_replay_${liveId}_${characterId}`);

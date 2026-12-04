@@ -460,8 +460,8 @@
   --slot-icon-offset-x: calc((var(--slot-size) - var(--slot-icon-width)) / 2);
   margin-top: 2px;
   display: grid;
-  grid-template-columns: repeat(4, var(--slot-size));
-  grid-template-rows: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(var(--desktop-grid-cols, 4), var(--slot-size));
+  grid-template-rows: repeat(var(--desktop-grid-rows, 6), minmax(0, 1fr));
   column-gap: var(--slot-gap-x);
   row-gap: var(--slot-gap-y);
   min-height: 0;
@@ -1275,7 +1275,6 @@
        drop/lift 是用户校准/JS 实测的物理像素，除以 zoom 抵消壳内再放大。 */
     margin-top: calc(-1 * var(--status-bar-drop, 0px) / var(--shell-zoom, 1));
     transform: translate3d(0, calc(-1 * var(--mobile-keyboard-lift, 0px) / var(--shell-zoom, 1)), 0);
-    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
     will-change: transform;
   }
 
@@ -1841,3 +1840,87 @@ html[data-zoom-fallback] .phone-shell-wrap {
 }
 .app-notice-switch[aria-checked="true"] { background:var(--notice-accent, var(--c-primary, #1d9bf0)); }
 .app-notice-switch[aria-checked="true"] > i { transform:translateX(14px); }
+
+
+/* Shared operation feedback; message/call banners are intentionally separate. */
+.operation-feedback-toast{position:absolute;top:calc(var(--status-bar-top,12px) + var(--status-bar-height,36px) + 6px)!important;bottom:auto!important;left:50%!important;right:auto!important;transform:translateX(-50%);z-index:10020;width:min(calc(100% - 28px),440px);max-width:440px;box-sizing:border-box;border-radius:14px;background:#fff!important;color:#111!important;padding:12px 14px;border:1px solid #0000000d;box-shadow:0 6px 24px #0002;font-family:inherit;font-size:calc(12px * var(--app-text-scale,1));line-height:1.5;pointer-events:auto;cursor:pointer;overflow-wrap:anywhere;}
+.phone-shell:has(.chat-app[data-chat-theme="dark"]) .operation-feedback-toast,.operation-feedback-toast:where([data-theme="dark"] *,[data-chat-theme="dark"] *,[data-calendar-theme="dark"] *,[data-story-theme="night"] *){background:#000!important;color:#fff!important;border-color:#ffffff26;}
+.operation-feedback-toast :is(strong,p,small,svg){color:inherit!important;}
+/* Configurable desktop grid. Dock and status bar retain their own geometry. */
+.phone-shell .icon-grid { padding-bottom: max(0px, calc(var(--home-grid-bottom-trim, 0px) - 8px)); }
+.phone-shell[data-grid-cols="5"] .icon-grid { --slot-gap-x: 12px; }
+.phone-shell[data-grid-rows="7"] .icon-grid { --slot-gap-y: min(var(--home-row-gap-y, 8px), 8px); }
+.icon-grid .icon-item { min-height: 0; }
+.icon-grid .icon-glyph-box { width: var(--desktop-glyph-size, min(58px,var(--slot-size))); height: var(--desktop-glyph-size, min(58px,var(--slot-size))); }
+.icon-grid .icon-glyph { max-width: 52%; max-height: 52%; }
+.phone-shell[data-grid-hide-labels="true"] .icon-grid .icon-item .icon-label { display:none; }
+.phone-shell[data-grid-hide-labels="true"] .icon-grid .icon-item { align-content:center; }
+.desktop-grid-selects { margin-left:auto; display:flex; gap:6px; align-items:center; flex-shrink:0; }
+.desktop-grid-selects select { font:inherit; font-size:calc(12px * var(--app-text-scale,1)); color:var(--c-text-primary,inherit); border:0; border-radius:8px; background:var(--c-page-body-bg); padding:5px 6px; }
+.desktop-grid-setting .menu-label { min-width:0; }
+
+.operation-feedback-host{display:contents;}
+.operation-feedback-host:has(>aside.operation-feedback-toast,>.chat-operation-feedback)>button.operation-feedback-toast[data-notice-priority="normal"]{display:none;}
+.operation-feedback-host:has(>button[data-notice-priority="urgent"])>:is(aside.operation-feedback-toast,.chat-operation-feedback){display:none;}
+.operation-feedback-host:has(>.chat-operation-feedback)>aside.operation-feedback-toast{display:none;}
+.chat-operation-feedback{text-align:center;}
+
+/* Scale desktop tiles including folder previews; expanded folders, slots and widgets retain their geometry. */
+.phone-shell .icon-grid .icon-item > .icon-glyph-box {
+  width: min(var(--slot-size, 58px), calc(var(--desktop-glyph-size, min(58px,var(--slot-size,58px))) * clamp(.7,var(--desktop-app-icon-scale,1),1.2)));
+  height: min(var(--slot-size, 58px), calc(var(--desktop-glyph-size, min(58px,var(--slot-size,58px))) * clamp(.7,var(--desktop-app-icon-scale,1),1.2)));
+}
+.desktop-icon-size-control { display:flex; align-items:center; justify-content:flex-end; gap:8px; flex:1; min-width:0; }
+.desktop-icon-size-control input { width:100%; max-width:112px; min-width:40px; }
+.desktop-icon-size-control .menu-desc { min-width:38px; text-align:right; white-space:nowrap; }
+
+/* LAB recent apps: use the existing desktop glass palette and preserve Dock geometry. */
+.desktop-recents-entry{display:inline-flex;align-items:center;justify-content:center;gap:4px;height:22px;padding:0 10px;border:1px solid rgba(255,255,255,.19);border-radius:999px;background:var(--c-home-glass);color:var(--c-home-text,#fff);font:inherit;font-size:calc(11px * var(--app-text-scale,1));backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:inset 0 1px 0 #ffffff20;text-shadow:0 1px 3px #0004;touch-action:manipulation;}
+.desktop-recents{position:absolute;inset:0;z-index:450;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;background:transparent;overflow:hidden;}
+@keyframes recent-appear{from{opacity:0;transform:scale(1.025)}to{opacity:1;transform:scale(1)}}
+.recent-strip{display:flex;width:100%;box-sizing:border-box;gap:16px;overflow-x:auto;overflow-y:hidden;padding:18px 18%;scroll-snap-type:x mandatory;scrollbar-width:none;align-items:center;touch-action:pan-x;}
+.recent-strip::-webkit-scrollbar{display:none}
+.recent-card{flex:0 0 100%;min-width:0;scroll-snap-align:center;display:flex;flex-direction:column;gap:8px;transition:transform .2s,opacity .2s;}
+.recent-title{display:flex;gap:8px;align-items:center;color:#fff;font-size:calc(13px * var(--app-text-scale,1));text-shadow:0 1px 4px #0008;}
+.recent-title .recent-icon{width:26px!important;height:26px!important;min-width:26px!important;border-radius:8px!important;margin:0!important;}
+.recent-shot{position:relative;display:block;overflow:hidden;width:100%;height:min(52dvh,430px);border-radius:22px;border:1px solid #ffffff30;background:var(--c-bg,#eee);padding:0;box-shadow:none;text-align:left;touch-action:pan-x;}
+.recent-preview{position:absolute;inset:0;overflow:hidden;pointer-events:none;}
+.recent-placeholder,.recent-empty{display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;height:100%;color:var(--c-text,#555);font-size:calc(13px * var(--app-text-scale,1));}
+.recent-empty{width:100%;min-height:180px;color:#fff;text-shadow:0 1px 4px #0006;}
+.recent-clear{width:42px;height:42px;display:grid;place-items:center;border-radius:50%;background:var(--c-home-glass);border:1px solid #ffffff45;color:#fff;box-shadow:inset 0 1px 1px #fff3,0 3px 12px #0002;touch-action:manipulation;}
+
+/* Optional recents entry overlays the space above page dots; no grid or Dock reflow. */
+.page-controls{position:relative;}
+.page-controls>.desktop-recents-entry{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);z-index:2;white-space:nowrap;}
+
+/* Local Home control, distinct from the real operating system navigation. */
+.desktop-home-bar{position:absolute;left:50%;transform:translateX(-50%);z-index:451;width:126px;height:18px;display:grid;place-items:center;padding:0;border:0;background:transparent;color:var(--c-text,#555);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;}
+.desktop-home-bar>span{width:92px;height:4px;background:currentColor;border-radius:99px;opacity:.28;transition:opacity .12s;}
+.desktop-home-bar[data-pressed=true]>span{opacity:.85;}
+.phone-shell[data-recents-enabled=true] .desktop-home-bar:focus-visible{outline:1px solid currentColor;}
+.desktop-recents{z-index:452;padding-bottom:60px;}
+.recent-shot{border:0;}
+.recent-clear{position:absolute;bottom:calc(30px + env(safe-area-inset-bottom,0px));left:50%;transform:translateX(-50%);}
+.recent-drag-ghost{position:absolute;z-index:3;pointer-events:none;will-change:transform;}
+
+/* Recents covers the current app; only the inert desktop copy is blurred. */
+.recent-desktop-backdrop{position:absolute;inset:0;pointer-events:none;filter:blur(20px);transform:scale(1.08);overflow:hidden;animation:recent-background-enter .26s ease-out;}
+.recent-desktop-wallpaper{position:absolute;inset:0;background-size:cover;background-position:center;}
+.desktop-recents::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0002,#0005);pointer-events:none;animation:recent-background-enter .26s ease-out;}
+.desktop-recents>.recent-strip,.desktop-recents>.recent-clear{position:relative;z-index:2;}
+.desktop-recents>.recent-clear{position:absolute;}
+.desktop-recents .recent-card{animation:recent-card-enter .26s ease-out;}
+@keyframes recent-card-enter{from{opacity:0}to{opacity:1}}
+@keyframes recent-background-enter{from{opacity:0}to{opacity:1}}
+.recent-transitioning .recent-strip,.recent-transitioning .recent-clear{pointer-events:none;}
+.recent-transition-ghost{will-change:transform;contain:layout paint;}
+@media(prefers-reduced-motion:reduce){.desktop-recents,.desktop-recents .recent-card,.recent-desktop-backdrop,.desktop-recents::after{animation:none;}}
+
+/* Pseudo-elements are frozen into explicit spans; do not generate them twice. */
+.recent-preview [data-recent-frozen]::before,.recent-preview [data-recent-frozen]::after{content:none!important;display:none!important;}
+
+/* Keep offscreen cards intact while allowing the renderer to skip their painting. */
+.desktop-recents .recent-shot{content-visibility:auto;contain-intrinsic-size:auto 430px;}
+.desktop-recents .recent-transition-ghost{content-visibility:visible;}
+.recent-desktop-backdrop{contain:strict;will-change:transform;}
+
