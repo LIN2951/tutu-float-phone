@@ -6,7 +6,7 @@ android {
     namespace "app.ii.phone"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "tutumaver.float.phone"
+        applicationId "tutumaver.float.phone.lin2951"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode mobileVersion.versionCode as int

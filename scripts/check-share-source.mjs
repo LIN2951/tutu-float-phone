@@ -9,7 +9,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const config = JSON.parse(read('capacitor.config.json'));
 const version = JSON.parse(read('mobile/version.json'));
-assert.equal(config.appId, 'tutumaver.float.phone');
+assert.equal(config.appId, 'tutumaver.float.phone.lin2951');
 assert.equal(version.applicationId, config.appId, 'native update identity agrees with Capacitor');
 assert(read('android/app/build.gradle').includes(`applicationId "${config.appId}"`));
 assert.equal(config.server.hostname, 'localhost');
