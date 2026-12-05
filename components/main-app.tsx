@@ -15,6 +15,7 @@ import { preparePhoneLockForFirstPaint, type PreparedPhoneLock } from "@/lib/pho
 import { MusicProvider } from "@/lib/music-context";
 import { startContactRecommendationScheduler } from "@/lib/contact-recommendation";
 import { acknowledgeResourceStartup } from "@/lib/resource-updates";
+import { UpdateNotifier } from "@/components/update-notifier";
 import { hydrateKvDb, isKvHydrated } from "@/lib/kv-db";
 import { getThemeAssetMap, readThemeProfile } from "@/lib/theme-storage";
 import { resolveActiveIconSkins, type ThemeProfile } from "@/lib/theme-types";
@@ -349,6 +350,7 @@ export function MainApp() {
               initialThemeAssets={preparedDesktopTheme?.assets}
             />
             <OfflinePushRevampAnnouncement />
+            <UpdateNotifier />
             <CloudBackupScheduler />
             <AndroidLocalBackupScheduler />
             <MediaMaintenanceScheduler />

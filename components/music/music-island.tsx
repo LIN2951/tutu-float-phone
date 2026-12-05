@@ -5,6 +5,9 @@ import { Volume2, VolumeX } from "lucide-react";
 import { useMusicPlayerOptional } from "@/lib/music-context";
 import { getMusicControlBridge } from "@/lib/music-control-bridge";
 import { useListenSessions } from "@/lib/together-listening";
+import { toggleDesktopLyrics, useMusicFloatSettings } from "@/lib/music-float-settings";
+import { useTrackLike } from "@/lib/music-like";
+import { CloseIcon, HeartIcon } from "./music-icons";
 
 function clock(seconds: number): string {
     const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
@@ -14,6 +17,8 @@ const SEEK_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "E
 
 export default function MusicIsland({ onOpen }: { onOpen: () => void }) {
     const player = useMusicPlayerOptional();
+    const { mode, theme } = useMusicFloatSettings();
+    const { liked, toggle, message } = useTrackLike();
     const together = useListenSessions().some(s => !s.endedAt);
     const [expanded, setExpanded] = useState(false);
     const [volumeOpen, setVolumeOpen] = useState(false);
@@ -42,7 +47,7 @@ export default function MusicIsland({ onOpen }: { onOpen: () => void }) {
         return () => { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", escape); };
     }, [expanded]);
 
-    if (!player || !track) return <span className="status-island" aria-label="灵动岛" />;
+    if (!player || !track || mode !== "island" || player.floatDismissed) return <span className="status-island" aria-label="灵动岛" />;
     const duration = Number.isFinite(player.duration) && player.duration > 0 ? player.duration
         : Number.isFinite(track.duration) && track.duration > 0 ? track.duration : 0;
     const position = Math.max(0, Math.min(duration || 0, draft ?? (Number.isFinite(player.currentTime) ? player.currentTime : 0)));
@@ -61,7 +66,7 @@ export default function MusicIsland({ onOpen }: { onOpen: () => void }) {
     };
     const wave = <span className={`music-island-eq${player.isPlaying ? "" : " paused"}`} aria-hidden="true"><i/><i/><i/><i/><i/></span>;
 
-    return <div ref={root} className={`status-island music-island music-island-player${expanded ? " music-island-expanded" : ""}`}>
+    return <div ref={root} data-theme-tone={theme} className={`status-island music-island music-island-player${expanded ? " music-island-expanded" : ""}`}>
         {!expanded ? <button className="music-island-compact" onClick={() => setExpanded(true)} aria-label="展开音乐播放控制" aria-expanded={false}>
             {track.coverUrl ? <img src={track.coverUrl} alt="" /> : <span className="music-island-art-empty">♫</span>}
             <span className="music-island-compact-name">{together ? "一起听 · " : ""}{track.title}</span>
@@ -71,6 +76,7 @@ export default function MusicIsland({ onOpen }: { onOpen: () => void }) {
                 <button className="music-island-art" onClick={onOpen} aria-label="打开音乐播放器">{track.coverUrl ? <img src={track.coverUrl} alt="专辑封面" /> : "♫"}</button>
                 <button className="music-island-title" onClick={onOpen}><strong>{track.title}</strong><small>{together ? "一起听 · " : ""}{track.artist || "未知歌手"}</small></button>
                 <button className="music-island-collapse" onClick={() => setExpanded(false)} aria-label="收起音乐播放控制" aria-expanded={true}>{wave}</button>
+                <button className="music-island-stop" onClick={() => { player.stop(); player.dismissFloat(); }} aria-label="停止播放"><CloseIcon /></button>
             </div>
             <div className="music-island-timeline">
                 <span className="music-island-time">{clock(position)}</span>
@@ -94,15 +100,17 @@ export default function MusicIsland({ onOpen }: { onOpen: () => void }) {
                 <span className="music-island-time music-island-remaining">{duration ? `-${clock(remaining)}` : "--:--"}</span>
             </div>
             <div className="music-island-actions">
-                <span aria-hidden="true" />
+                <button className="music-island-word" onClick={toggleDesktopLyrics} aria-label="桌面歌词">词</button>
                 <button className="music-island-prev" onClick={() => player.prev()} aria-label="上一首"><svg viewBox="0 0 36 36" fill="currentColor" aria-hidden="true"><path d="M18 5 3 18l15 13V5Zm15 0L18 18l15 13V5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg></button>
                 <button className="music-island-play" onClick={() => player.togglePlay()} aria-label={player.isPlaying ? "暂停" : "播放"}>
                     {player.isPlaying ? <svg viewBox="0 0 36 36" fill="currentColor" aria-hidden="true"><rect x="7" y="4" width="8" height="28" rx="2"/><rect x="21" y="4" width="8" height="28" rx="2"/></svg>
                         : <svg viewBox="0 0 36 36" fill="currentColor" aria-hidden="true"><path d="M9 4v28l23-14L9 4Z" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.5"/></svg>}
                 </button>
                 <button className="music-island-next" onClick={() => player.next()} aria-label="下一首"><svg viewBox="0 0 36 36" fill="currentColor" aria-hidden="true"><path d="M18 5 3 18l15 13V5Zm15 0L18 18l15 13V5Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"/></svg></button>
+                <button className="music-island-like" onClick={() => void toggle()} aria-label={liked ? "取消喜欢" : "喜欢"} aria-pressed={liked}><HeartIcon filled={liked} /></button>
                 <button className="music-island-volume-button" onClick={() => setVolumeOpen(value => !value)} aria-label="调节音乐音量" aria-expanded={volumeOpen}>{player.volume === 0 ? <VolumeX/> : <Volume2/>}</button>
             </div>
+            {message && <p className="music-island-like-message" role="status">{message}</p>}
             {volumeOpen && <div className="music-island-volume"><input type="range" min="0" max="1" step="0.01" value={player.volume} aria-label="音乐音量" onChange={event => player.setVolume(Number(event.currentTarget.value))}/></div>}
         </section>}
     </div>;

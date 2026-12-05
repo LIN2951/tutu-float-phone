@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronLeft, Palette } from "lucide-react";
 import type { CalendarScheduleItem } from "@/lib/calendar-types";
 import type { MenstrualDayState } from "@/lib/menstrual-storage";
@@ -95,7 +95,7 @@ export function CalendarMonthPage({
   const suppressClickUntil = useRef(0);
 
   // 顶部玻璃悬浮层高度 → 滚动区 padding-top
-  useEffect(() => {
+  useLayoutEffect(() => {
     const header = headerRef.current;
     if (!header) return;
     const measure = () => setHeaderH(header.offsetHeight);
@@ -116,10 +116,11 @@ export function CalendarMonthPage({
 
   // 首次定位到当前月（等 header 量高后）
   const didInitRef = useRef(false);
-  useEffect(() => {
+  // Runs before paint, so the first visible frame is already on the current month.
+  useLayoutEffect(() => {
     if (didInitRef.current || headerH === 0) return;
     didInitRef.current = true;
-    requestAnimationFrame(() => scrollToYm(todayYm, false));
+    scrollToYm(todayYm, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [headerH]);
 
@@ -179,7 +180,13 @@ export function CalendarMonthPage({
         }}
       >
         {months.map(block => (
-          <div key={block.ym} className="calendar-month-block" data-ym={block.ym}>
+          <div
+            key={block.ym}
+            className="calendar-month-block"
+            data-ym={block.ym}
+            // Off-screen months skip layout and paint; this is their reserved height.
+            style={{ containIntrinsicSize: `auto ${50 + block.weeks.length * 68}px` }}
+          >
             <div
               className="calendar-month-label"
               style={{ "--label-offset": `${(block.firstWeekday / 7) * 100}%` } as CSSProperties}

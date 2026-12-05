@@ -1950,7 +1950,7 @@ export function ChatRoom({ session, onBack, onDeleted, active = true }: ChatRoom
         [messages],
     );
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         setUnreadKktBatches(new Set());
         setUserIdentity(resolveUserIdentity(session.isGroup ? undefined : session.contactId, session.isGroup ? "group_chat" : "chat"));
         setTransientMessages([]);

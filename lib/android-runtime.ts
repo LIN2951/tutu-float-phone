@@ -5,7 +5,9 @@ import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 export const isAndroidApp = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
 const SERVICE_KEY='float_android_service_origin_v1';
-export function readAndroidServiceOrigin(){try{return localStorage.getItem(SERVICE_KEY)||'';}catch{return '';}}
+// This build's own deployment, used until the user enters a different site.
+export const DEFAULT_SERVICE_ORIGIN='https://tutu-float-phone.vercel.app';
+export function readAndroidServiceOrigin(){try{return localStorage.getItem(SERVICE_KEY)||DEFAULT_SERVICE_ORIGIN;}catch{return DEFAULT_SERVICE_ORIGIN;}}
 export function normalizeAndroidServiceOrigin(value:string){if(!value.trim())return '';const u=new URL(value.trim());if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname!=='/')throw new Error('请填写 HTTPS 网站根地址，不含路径、密码或参数。');return u.origin;}
 export function saveAndroidServiceOrigin(value:string){const next=normalizeAndroidServiceOrigin(value);localStorage.setItem(SERVICE_KEY,next);return next;}
 function decodeBase64(value:string){const binary=atob(value),data=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)data[i]=binary.charCodeAt(i);return data;}

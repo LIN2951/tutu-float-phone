@@ -8,8 +8,9 @@ import {setReversePageIntent} from "@/lib/reverse-phone-state";
 import {REVERSE_NAV} from "@/lib/reverse-phone-runtime";
 import {useAppBack} from "@/lib/back-navigation";
 import { PhoneLockScreen } from "./phone-lock-screen";
+import { lazyPreload, preloadLazyApps } from "@/lib/lazy-preload";
 import { loadPhoneLock } from "@/lib/phone-lock";
-const NovelApp = lazy(() => import("./novel/novel-app").then(m => ({ default: m.NovelApp })));
+const NovelApp = lazyPreload(() => import("./novel/novel-app").then(m => ({ default: m.NovelApp })));
 import { privateDesktopNotice, mergeDesktopNotice, type DesktopMessageNotice } from "@/lib/desktop-message-notice";
 import { isRingtoneSource } from "@/lib/ringtone-source";
 import { chatContactDisplayName } from "@/lib/communication-display-name";
@@ -17,7 +18,7 @@ import { resolveChatCharacterAvatar } from "@/lib/chat-profile-storage";
 import { SOCIAL_APPS, type SocialNotice } from "@/lib/social-notifications";
 
 import { RelationshipSuggestionPrompt } from "./character/relationship-suggestion-prompt";
-import { Component, lazy, Suspense, memo, useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from "react";
+import { Component, Suspense, memo, useCallback, useEffect, useInsertionEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ErrorInfo, type ReactNode } from "react";
 
 import { updateStatusBarTone } from "@/lib/bg-tone";
 import { MOBILE_SHELL_MQ } from "@/lib/mobile-shell";
@@ -25,49 +26,52 @@ import { startDiaryEntryTimerService, stopDiaryEntryTimerService } from "@/lib/d
 import { startFollowUpService, stopFollowUpService } from "@/lib/follow-up-service";
 import { startMomentsService, stopMomentsService } from "@/lib/moments-engine";
 import { bgTimerCleanup } from "@/lib/bg-timer";
-const PhoneThemeApp = lazy(() => import("@/components/phone-theme-app").then(m => ({ default: m.PhoneThemeApp })));
-const PhoneCharacterApp = lazy(() => import("@/components/phone-character-app").then(m => ({ default: m.PhoneCharacterApp })));
-const PhotosApp = lazy(() => import("@/components/photos/photos-app").then(m => ({ default: m.PhotosApp })));
+const PhoneThemeApp = lazyPreload(() => import("@/components/phone-theme-app").then(m => ({ default: m.PhoneThemeApp })));
+const PhoneCharacterApp = lazyPreload(() => import("@/components/phone-character-app").then(m => ({ default: m.PhoneCharacterApp })));
+const PhotosApp = lazyPreload(() => import("@/components/photos/photos-app").then(m => ({ default: m.PhotosApp })));
 import { WEV_OPEN_CHAT_LIVE } from "@/lib/weverse-live-collaboration";
-const WeverseApp = lazy(() => import("@/components/weverse/weverse-app").then(m => ({ default: m.WeverseApp })));
+const WeverseApp = lazyPreload(() => import("@/components/weverse/weverse-app").then(m => ({ default: m.WeverseApp })));
 import {LiveBackgroundWindows} from "./live-background-windows";
-const LysnApp = lazy(() => import("@/components/lysn/lysn-app").then(m => ({ default: m.LysnApp })));
-const SmsApp = lazy(() => import("@/components/sms/sms-app").then(m => ({ default: m.SmsApp })));
-const PhoneApp = lazy(() => import("@/components/phone/phone-app").then(m => ({ default: m.PhoneApp })));
-const TwitterApp = lazy(() => import("@/components/twitter/twitter-app").then(m => ({ default: m.TwitterApp })));
-const TheqooApp = lazy(() => import("@/components/theqoo/theqoo-app").then(m => ({ default: m.TheqooApp })));
-const QuestionBoxApp = lazy(() => import("@/components/question-box/question-box-app").then(m => ({ default: m.QuestionBoxApp })));
+const LysnApp = lazyPreload(() => import("@/components/lysn/lysn-app").then(m => ({ default: m.LysnApp })));
+const SmsApp = lazyPreload(() => import("@/components/sms/sms-app").then(m => ({ default: m.SmsApp })));
+const PhoneApp = lazyPreload(() => import("@/components/phone/phone-app").then(m => ({ default: m.PhoneApp })));
+const TwitterApp = lazyPreload(() => import("@/components/twitter/twitter-app").then(m => ({ default: m.TwitterApp })));
+const TheqooApp = lazyPreload(() => import("@/components/theqoo/theqoo-app").then(m => ({ default: m.TheqooApp })));
+const QuestionBoxApp = lazyPreload(() => import("@/components/question-box/question-box-app").then(m => ({ default: m.QuestionBoxApp })));
 import { maybeGenerateLysnBackgroundMessage } from "@/lib/lysn-background";
 import { maybeGenerateSmsBackgroundMessage } from "@/lib/sms-background";
-const PhoneSettingsApp = lazy(() => import("@/components/phone-settings-app").then(m => ({ default: m.PhoneSettingsApp })));
-const PhoneChatApp = lazy(() => import("@/components/chat/phone-chat-app").then(m => ({ default: m.PhoneChatApp })));
+const PhoneSettingsApp = lazyPreload(() => import("@/components/phone-settings-app").then(m => ({ default: m.PhoneSettingsApp })));
+const PhoneChatApp = lazyPreload(() => import("@/components/chat/phone-chat-app").then(m => ({ default: m.PhoneChatApp })));
 import { PhonePlaceholderApp } from "@/components/phone-placeholder-app";
 import MusicApp from "@/components/music/music-app";
 import MusicPlayer from "@/components/music/music-player";
 import MusicIsland from "@/components/music/music-island";
+import MusicOrb from "@/components/music/music-orb";
+import MusicDesktopLyrics from "@/components/music/music-desktop-lyrics";
+import { MusicSystemBridge } from "@/components/music/music-system-bridge";
 import MiniAppWindow from "@/components/music/mini-app-window";
-const PhoneCalendarApp = lazy(() => import("@/components/calendar-app").then(m => ({ default: m.PhoneCalendarApp })));
-const WorldlineApp = lazy(() => import("@/components/worldline-app").then(m => ({ default: m.WorldlineApp })));
-const PhoneQaApp = lazy(() => import("@/components/phone-qa-app").then(m => ({ default: m.PhoneQaApp })));
+const PhoneCalendarApp = lazyPreload(() => import("@/components/calendar-app").then(m => ({ default: m.PhoneCalendarApp })));
+const WorldlineApp = lazyPreload(() => import("@/components/worldline-app").then(m => ({ default: m.WorldlineApp })));
+const PhoneQaApp = lazyPreload(() => import("@/components/phone-qa-app").then(m => ({ default: m.PhoneQaApp })));
 import { ChatPluginPageBoundary } from "@/components/chat/chat-plugin-page-boundary";
-const ResourceHubApp = lazy(() => import("@/components/resource-hub/resource-hub-app").then(m => ({ default: m.ResourceHubApp })));
+const ResourceHubApp = lazyPreload(() => import("@/components/resource-hub/resource-hub-app").then(m => ({ default: m.ResourceHubApp })));
 import "@/lib/qa-error-log";
-const DiaryApp = lazy(() => import("@/components/diary/diary-app").then(m => ({ default: m.DiaryApp })));
-const XiaohongshuApp = lazy(() => import("@/components/xiaohongshu/xiaohongshu-app").then(m => ({ default: m.XiaohongshuApp })));
-const StoryApp = lazy(() => import("@/components/story/story-app").then(m => ({ default: m.StoryApp })));
-const ReadingApp = lazy(() => import("@/components/reading/reading-app"));
-const MapApp = lazy(() => import("@/components/map/map-app"));
-const DwellingApp = lazy(() => import("@/components/dwelling/dwelling-app").then(m => ({ default: m.DwellingApp })));
+const DiaryApp = lazyPreload(() => import("@/components/diary/diary-app").then(m => ({ default: m.DiaryApp })));
+const XiaohongshuApp = lazyPreload(() => import("@/components/xiaohongshu/xiaohongshu-app").then(m => ({ default: m.XiaohongshuApp })));
+const StoryApp = lazyPreload(() => import("@/components/story/story-app").then(m => ({ default: m.StoryApp })));
+const ReadingApp = lazyPreload(() => import("@/components/reading/reading-app"));
+const MapApp = lazyPreload(() => import("@/components/map/map-app"));
+const DwellingApp = lazyPreload(() => import("@/components/dwelling/dwelling-app").then(m => ({ default: m.DwellingApp })));
 import { MascotFloat } from "@/components/mascot/mascot-float";
 import { MascotPreviewHost } from "@/components/mascot/mascot-preview-host";
 import { useMusicControlsOptional } from "@/lib/music-context";
 import type { ResourceSubPage } from "@/components/phone-resources-app";
-const PhoneResourcesApp = lazy(() => import("@/components/phone-resources-app").then(m => ({ default: m.PhoneResourcesApp })));
-const CheckPhoneApp = lazy(() => import("@/components/checkphone/checkphone-app").then(m => ({ default: m.CheckPhoneApp })));
-const ShoppingApp = lazy(() => import("@/components/shopping/shopping-app").then(m => ({ default: m.ShoppingApp })));
-const GameHubApp = lazy(() => import("@/components/game/game-hub-app").then(m => ({ default: m.GameHubApp })));
-const InterviewMagazineApp = lazy(() => import("@/components/interview/interview-magazine-app"));
-const AppMarketApp = lazy(() => import("@/components/app-market/app-market-app").then(m => ({ default: m.AppMarketApp })));
+const PhoneResourcesApp = lazyPreload(() => import("@/components/phone-resources-app").then(m => ({ default: m.PhoneResourcesApp })));
+const CheckPhoneApp = lazyPreload(() => import("@/components/checkphone/checkphone-app").then(m => ({ default: m.CheckPhoneApp })));
+const ShoppingApp = lazyPreload(() => import("@/components/shopping/shopping-app").then(m => ({ default: m.ShoppingApp })));
+const GameHubApp = lazyPreload(() => import("@/components/game/game-hub-app").then(m => ({ default: m.GameHubApp })));
+const InterviewMagazineApp = lazyPreload(() => import("@/components/interview/interview-magazine-app"));
+const AppMarketApp = lazyPreload(() => import("@/components/app-market/app-market-app").then(m => ({ default: m.AppMarketApp })));
 import { CustomAppRunner } from "@/components/app-market/custom-app-runner";
 import { CustomAppForegroundBoundary } from "@/components/app-market/custom-app-failure";
 import { hydrateKvDb, kvGet, kvSet, kvRemove, kvKeysWithPrefix } from "@/lib/kv-db";
@@ -176,8 +180,8 @@ import { PHONE_EVENT, appendPhoneCall, getCharacterPhoneNumber, getUnseenMissedC
 import { installChatSoundListener, playChatSoundOnce, setMiniChatSoundSessionId, startChatSoundLoop } from "@/lib/chat-sound";
 import { setMascotContext } from "@/lib/mascot-context";
 import { DESKTOP_WIDGETS_CHANGED_EVENT } from "@/lib/mascot-events";
-const BrowserApp = lazy(() => import("@/components/browser/browser-app").then(m => ({ default: m.BrowserApp })));
-const NetflixApp = lazy(() => import("./netflix/netflix-app").then(m => ({ default: m.NetflixApp })));
+const BrowserApp = lazyPreload(() => import("@/components/browser/browser-app").then(m => ({ default: m.BrowserApp })));
+const NetflixApp = lazyPreload(() => import("./netflix/netflix-app").then(m => ({ default: m.NetflixApp })));
 import { NetflixPauseBubble } from "./netflix/netflix-pause-bubble";
 import {captureRecentPreview,DesktopRecents,DesktopHomeBar,type RecentApp,type RecentPreview} from "./desktop-recents";
 import { sendBrowserNotification } from "@/lib/browser-notification";
@@ -185,11 +189,8 @@ import type { ChatSharePayload } from "@/lib/chat-share";
 import { completePendingMcpOAuthCallback } from "@/lib/tool-executor";
 import { LayoutGrid, LoaderCircle, RefreshCw } from "lucide-react";
 
-const AppChunkFallback = () => (
-  <div className="phone-app-loading" style={{ minHeight: "100%", display: "grid", placeItems: "center" }} aria-label="正在打开应用">
-    <LoaderCircle size={18} />
-  </div>
-);
+// Chunks are warmed after startup; if one is still loading, keep the screen as it is.
+const AppChunkFallback = () => <div className="phone-app-loading" aria-label="正在打开应用" />;
 
 const EMOJI_FONTS = '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla"';
 
@@ -202,6 +203,9 @@ const DOCK_PAGE_KEY = "dock" as const;
 type DragPageKey = DesktopPageKey | typeof DOCK_PAGE_KEY;
 const SWIPE_THRESHOLD_RATIO = 0.2;
 const SWIPE_MIN_THRESHOLD = 60;
+// A short, fast flick turns the page even when it stays under the distance threshold.
+const SWIPE_FLICK_MIN_DISTANCE = 18;
+const SWIPE_FLICK_VELOCITY = 0.35; // px/ms
 
 function parseColorAlpha(value: string): { hex: string; alpha: number } {
   const rgbaMatch = value.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*([\d.]+))?\s*\)/);
@@ -1095,6 +1099,18 @@ const MusicShellOverlays = memo(function MusicShellOverlays({
   );
 });
 
+/** Owns the lock state so unlocking does not re-render the whole desktop. */
+function StartupLock({ enabled, wallpaper }: { enabled?: boolean; wallpaper?: string }) {
+  const [phase, setPhase] = useState<"locked" | "leaving" | "gone">(() => (enabled ?? loadPhoneLock().enabled) ? "locked" : "gone");
+  useEffect(() => {
+    if (phase !== "leaving") return;
+    const timer = window.setTimeout(() => setPhase("gone"), 240);
+    return () => window.clearTimeout(timer);
+  }, [phase]);
+  if (phase === "gone") return null;
+  return <div className="startup-lock" data-leaving={phase === "leaving" || undefined}><PhoneLockScreen ready={true} wallpaper={wallpaper} onEnter={() => setPhase("leaving")} /></div>;
+}
+
 export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialLockEnabled, initialLockWallpaper }: DesktopShellProps) {
   useEffect(() => installKeepAlive(), []);
   useEffect(()=>{const e=new Event("rabbit-inspection-runtime-start");window.dispatchEvent(e);},[]);
@@ -1111,7 +1127,8 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
     musicOverlayControllerRef.current = controller;
   }, []);
   useMobileCaretKeyboardLift();
-  const [startupLocked,setStartupLocked] = useState(() => initialLockEnabled ?? loadPhoneLock().enabled);
+  // Warm app chunks while the lock screen or desktop is idle so opening them is instant.
+  useEffect(() => preloadLazyApps(), []);
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
   const [layout, setLayout] = useState<DesktopLayout>(DEFAULT_LAYOUT);
   // Dock is an ordered icon-id list (max DOCK_MAX), kept disjoint from `layout`.
@@ -1486,14 +1503,14 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
   const shellRef = useRef<HTMLDivElement | null>(null);
   const glassBusyTimerRef = useRef<number>(0);
   const iconGridRef = useRef<HTMLElement | null>(null);
-  const swipeRef = useRef<{
+  const swipeRef = useRef<{ startTime: number;
     startX: number;
     startY: number;
     deltaX: number;
     pageWidth: number;
     locked: "x" | "y" | null;
     pointerId: number | null;
-  }>({ startX: 0, startY: 0, deltaX: 0, pageWidth: 0, locked: null, pointerId: null });
+  }>({ startTime: 0, startX: 0, startY: 0, deltaX: 0, pageWidth: 0, locked: null, pointerId: null });
   const swipeLayerRef = useRef<HTMLDivElement | null>(null);
   const swipeDragRafRef = useRef<number | null>(null);
   const swipeDragPendingRef = useRef(0);
@@ -4006,6 +4023,7 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
     s.startX = e.clientX;
     s.startY = e.clientY;
     s.deltaX = 0;
+    s.startTime = e.timeStamp;
     s.pageWidth = getSwipePageWidth();
     s.locked = null;
     s.pointerId = e.pointerId;
@@ -4165,7 +4183,9 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
 
     const page = currentPageIndexRef.current;
     let targetPageIndex = page;
-    if (Math.abs(dx) > swipeThreshold) {
+    const flick = e.type !== "pointercancel" && Math.abs(dx) > SWIPE_FLICK_MIN_DISTANCE
+      && Math.abs(dx) / Math.max(1, e.timeStamp - s.startTime) > SWIPE_FLICK_VELOCITY;
+    if (flick || Math.abs(dx) > swipeThreshold) {
       targetPageIndex = Math.min(Math.max(0, pageCount - 1), Math.max(0, page + (dx < 0 ? 1 : -1)));
     }
 
@@ -4519,7 +4539,10 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
                 "--desktop-shadow-strength": draftTheme.cssOverrides["--desktop-global-shadow"] ?? (draftTheme.enableGlobalShadows ? "0.5" : "0")
               } as React.CSSProperties}
             >
-              {startupLocked && <div style={{position:"absolute",inset:0,zIndex:12000}}><PhoneLockScreen ready={true} wallpaper={initialLockWallpaper} onEnter={() => setStartupLocked(false)} /></div>}
+              <StartupLock enabled={initialLockEnabled} wallpaper={initialLockWallpaper} />
+              <MusicOrb hidden={activeApp === "music"} islandHidden={draftTheme.hideTopBar || draftTheme.cssOverrides["--status-island-visibility"] === "hidden"} onOpen={() => { setActiveApp("music"); musicOverlayControllerRef.current?.openFullPlayer(); }} />
+              <MusicDesktopLyrics hidden={activeApp === "music"} />
+              <MusicSystemBridge />
               <RelationshipSuggestionPrompt />
               <div className="phone-wallpaper" style={wallpaperStyle} />
 

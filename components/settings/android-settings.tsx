@@ -4,6 +4,7 @@ import {App} from '@capacitor/app';
 import {Download,RotateCcw,Info,X,RefreshCw} from 'lucide-react';
 import {FloatUpdates,prepareResourceReload,type OnlineResourceCandidate,type ResourceUpdateState} from '@/lib/resource-updates';
 import {cleanUpdateNotes} from '@/lib/update-notes';
+import {AndroidBackgroundSettings} from './android-background-settings';
 function UpdateNotes({text}:{text:string|undefined}){const [expanded,setExpanded]=useState(false);const cleaned=cleanUpdateNotes(text);const lines=cleaned.split('\n').filter(x=>x.trim());const short=lines.slice(0,7).join('\n');const longer=lines.length>7||short.length>650;return <div className="update-notes-block"><p>{(expanded?cleaned:short.slice(0,650))||'此发布未填写更新说明。'}{!expanded&&longer?'…':''}</p>{longer?<button className="update-notes-toggle" type="button" onClick={()=>setExpanded(x=>!x)}>{expanded?'收起说明':'展开完整说明'}</button>:null}</div>;}
 export function AndroidSettings({onNotice}:{onNotice:(text:string)=>void}){
  const [version,setVersion]=useState(''),[update,setUpdate]=useState<ResourceUpdateState|null>(null),[busy,setBusy]=useState(false),[preview,setPreview]=useState(false),[confirmRollback,setConfirmRollback]=useState(false),[error,setError]=useState('');
@@ -17,10 +18,11 @@ export function AndroidSettings({onNotice}:{onNotice:(text:string)=>void}){
  async function rollback(){if(busy)return;setBusy(true);try{await prepareResourceReload();await FloatUpdates.rollback();}catch(e){setError(e instanceof Error?e.message:String(e));setBusy(false);}}
  return <div className="settings-form android-settings resource-updates-page">
   <section className="app-card update-version-card"><Info size={26}/><h3>兔版float</h3><p>APK {version||'读取中…'}</p><span className="update-resource-version">资源版本 · {update?.active.label||'读取中…'}</span></section>
+  <AndroidBackgroundSettings onNotice={onNotice}/>
   <section className="app-card update-actions"><button type="button" disabled={busy||!update} onClick={()=>void checkOnline()}><RefreshCw size={20}/><span>{phase==='checking'?'正在检查更新…':'检查更新'}<small>从 GitHub 获取适配当前 APK 的资源更新</small></span></button><button type="button" disabled={busy||!update} onClick={()=>void choose()}><Download size={20}/><span>{busy&&!phase?'正在处理更新…':'导入更新包'}<small>选择本机保存的资源更新 ZIP</small></span></button><button type="button" disabled={busy||!update?.canRollback} onClick={()=>setConfirmRollback(true)}><RotateCcw size={20}/><span>恢复上一资源版本<small>当前聊天数据继续保留</small></span></button></section>
   {phase==='checking'?<p role="status" className="update-status">正在连接更新源，请稍候…</p>:null}
   {onlineStatus?<p role="status" className="update-status">{onlineStatus}</p>:null}
-  <p className="update-help">更新源：Tutuma Float Phone。分享版尚未发布公开更新包；当前仅支持手动安装。</p>
+  <p className="update-help">更新源：你自己的 GitHub 仓库 LIN2951/tutu-float-phone。代码推送到 main 后会自动发布更新。</p>
   {update?.active.sequence ? <section className="app-card update-notes"><h3>当前更新内容</h3><UpdateNotes text={update.active.notes}/></section> : null}
   {update?.staged&&!preview?<button className="ui-btn" type="button" disabled={busy} onClick={()=>setPreview(true)}>查看待安装更新 · {update.staged.label}</button>:null}
   {update?.message?<p role="status" className="update-status">{update.message}</p>:null}{error?<p role="alert" className="update-error">{error}</p>:null}

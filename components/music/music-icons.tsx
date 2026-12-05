@@ -1,0 +1,5 @@
+export const PrevIcon = () => <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 5h2.2v14H6zM19 5.5v13L9.5 12z" /></svg>;
+export const NextIcon = () => <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.8 5H18v14h-2.2zM5 5.5v13l9.5-6.5z" /></svg>;
+export const PlayIcon = ({ playing }: { playing: boolean }) => <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">{playing ? <path d="M7 5h3.6v14H7zm6.4 0H17v14h-3.6z" /> : <path d="M8 5v14l11-7z" />}</svg>;
+export const HeartIcon = ({ filled }: { filled: boolean }) => <svg viewBox="0 0 24 24" fill={filled ? "var(--c-music-heart, #9b9ca4)" : "none"} stroke="var(--c-music-heart, #9b9ca4)" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="M12 20s-7.5-4.6-9-9.4C2 7.3 4.1 4.5 7.2 4.5c2 0 3.6 1 4.8 2.7 1.2-1.7 2.8-2.7 4.8-2.7 3.1 0 5.2 2.8 4.2 6.1-1.5 4.8-9 9.4-9 9.4Z" /></svg>;
+export const CloseIcon = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17" /></svg>;

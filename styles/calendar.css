@@ -233,6 +233,7 @@
 
 .calendar-month-block {
   padding-top: 2px;
+  content-visibility: auto;
 }
 
 /* 每月行内标签：对齐当月 1 号所在列；

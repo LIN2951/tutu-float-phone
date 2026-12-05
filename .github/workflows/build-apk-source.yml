@@ -1,5 +1,8 @@
 name: Build Rabbit Float APK (Personal Release)
 
+# Every push to main publishes an update:
+#  - only web code changed   -> a signed hot-update package the installed APK downloads itself
+#  - native Android changed  -> a new signed APK release
 on:
   workflow_dispatch:
     inputs:
@@ -11,6 +14,10 @@ on:
         options:
           - build
           - initialize
+      force_apk:
+        description: "即使只改了网页代码也打一个完整 APK"
+        type: boolean
+        default: false
   push:
     branches: [main]
 
@@ -23,9 +30,11 @@ concurrency:
 
 jobs:
   release-apk:
-    name: Personal signed Release APK
+    name: Publish APK or hot update
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - name: Check out fork source
         uses: actions/checkout@v4
@@ -45,6 +54,23 @@ jobs:
           java-version: '17'
           cache: gradle
 
+      - name: Decide between APK and hot update
+        id: plan
+        env:
+          FORCE_APK: ${{ inputs.force_apk || false }}
+        run: |
+          set -euo pipefail
+          FINGERPRINT=$(node scripts/native-fingerprint.mjs)
+          echo "fingerprint=${FINGERPRINT}" >> "$GITHUB_OUTPUT"
+          BASE_TAG=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '[.[] | select(.tag_name | test("^apk-[0-9]+$")) | .tag_name] | sort_by(ltrimstr("apk-") | tonumber) | last // empty')
+          MODE=apk
+          if [ -n "$BASE_TAG" ] && [ "$FORCE_APK" != "true" ]; then
+            gh release download "$BASE_TAG" -D baseline -p float-bundle.json -p native.txt -p cert.txt
+            if [ "$(cat baseline/native.txt)" = "$FINGERPRINT" ]; then MODE=resource; fi
+          fi
+          echo "mode=${MODE}" >> "$GITHUB_OUTPUT"
+          echo "Publishing: ${MODE} (baseline: ${BASE_TAG:-none})" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Verify fork and initialize / unlock personal signing
         id: signing
         env:
@@ -62,47 +88,51 @@ jobs:
         run: npm ci
 
       - name: Build locally bundled app
-        run: npm run android:web
+        run: |
+          npm run android:web
+          test -s mobile-dist/index.html
 
-      - name: Check bundled entry
-        run: test -s mobile-dist/index.html
-
-      - name: Sync Android assets
-        run: npx cap sync android
-
-      - name: Check native assets
-        run: test -s android/app/src/main/assets/public/index.html
+      - name: Publish hot update
+        if: steps.plan.outputs.mode == 'resource'
+        run: |
+          set -euo pipefail
+          pip install --quiet cryptography
+          BUILD=$(node -p "require('./baseline/float-bundle.json').nativeBuild")
+          git log -1 --pretty=%B > notes.txt
+          NAME="rabbit-float-build${BUILD}-resource-${GITHUB_RUN_NUMBER}.zip"
+          python3 scripts/build-resource-update.py --baseline baseline/float-bundle.json --sequence "${GITHUB_RUN_NUMBER}" \
+            --id "res-${GITHUB_RUN_NUMBER}" --label "更新 ${GITHUB_RUN_NUMBER}：$(git log -1 --pretty=%s | cut -c1-60)" \
+            --notes-file notes.txt --output "out/${NAME}" --expected-cert-sha256 "$(cat baseline/cert.txt)"
+          gh release create "res-${GITHUB_RUN_NUMBER}" "out/${NAME}" --target "$GITHUB_SHA" --latest=false \
+            --title "热更新 ${GITHUB_RUN_NUMBER}" --notes-file notes.txt
 
       - name: Build signed Release APK
-        working-directory: android
+        if: steps.plan.outputs.mode == 'apk'
         run: |
+          set -euo pipefail
+          npx cap sync android
+          test -s android/app/src/main/assets/public/index.html
+          node scripts/write-bundle-manifest.mjs
+          cd android
           chmod +x gradlew
           ./gradlew :app:assembleRelease --no-daemon --stacktrace
 
-      - name: Verify APK signing and assign versioned filename
-        id: name
+      - name: Verify signature and publish APK release
+        if: steps.plan.outputs.mode == 'apk'
         env:
           VERSION_NAME: ${{ steps.signing.outputs.version_name }}
           VERSION_CODE: ${{ steps.signing.outputs.version_code }}
+          FINGERPRINT: ${{ steps.plan.outputs.fingerprint }}
         run: |
           set -euo pipefail
           FROM="android/app/build/outputs/apk/release/app-release.apk"
           test -s "$FROM"
           APK_SIGNER=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner -type f | sort -V | tail -1)
-          test -n "$APK_SIGNER"
-          "$APK_SIGNER" verify --verbose "$FROM"
-          TAG="v${VERSION_NAME}-vc${VERSION_CODE}-run${GITHUB_RUN_NUMBER}-${GITHUB_SHA:0:7}"
-          NAME="Rabbit-Float-${TAG}-release"
-          mkdir -p apk-output
-          cp "$FROM" "apk-output/${NAME}.apk"
-          echo "artifact_name=${NAME}" >> "$GITHUB_OUTPUT"
-          echo "APK: ${NAME}.apk" >> "$GITHUB_STEP_SUMMARY"
-          echo "Keep your encrypted signing.backup.enc from the rf-signing branch and the password Secret backed up safely." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload signed Release APK (never upload signing keys)
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.name.outputs.artifact_name }}
-          path: apk-output/*.apk
-          if-no-files-found: error
-          retention-days: 7
+          mkdir -p out
+          "$APK_SIGNER" verify --print-certs "$FROM" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' > out/cert.txt
+          test -s out/cert.txt
+          cp "$FROM" "out/tutu-float-${VERSION_NAME}-${VERSION_CODE}.apk"
+          cp android/app/src/main/assets/float-bundle.json out/float-bundle.json
+          echo "$FINGERPRINT" > out/native.txt
+          gh release create "apk-${VERSION_CODE}" out/*.apk out/float-bundle.json out/native.txt out/cert.txt --target "$GITHUB_SHA" --latest \
+            --title "兔版float ${VERSION_NAME} (${VERSION_CODE})" --notes "下载 .apk 文件直接覆盖安装，数据保留。其余附件供应用内更新使用。"

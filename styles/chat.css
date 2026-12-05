@@ -29,7 +29,7 @@
 
 .chat-room-layer {
   z-index: 30;
-  background: #fff;
+  background: var(--c-page-body-bg, #fff);
   isolation: isolate;
 }
 
@@ -3092,7 +3092,6 @@
 /* ── Chat room wrapper ── */
 .chat-room-wrapper {
   background-color: var(--c-page-body-bg, #fff);
-  transition: opacity 0.15s ease-in-out;
 }
 .chat-room-wrapper > .page-body {
   background: transparent;
@@ -3103,9 +3102,6 @@
 }
 .chat-room-wrapper[data-settings-open] {
   background: transparent !important;
-}
-.chat-room-wrapper[data-loading] {
-  opacity: 0;
 }
 /* ── Voice message bubble ── */
 .voice-msg-bubble {

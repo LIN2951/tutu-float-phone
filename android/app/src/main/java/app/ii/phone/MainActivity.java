@@ -18,6 +18,7 @@ public class MainActivity extends BridgeActivity {
  private final Handler updateWatchdog=new Handler(Looper.getMainLooper());
  public ResourceStore getResourceStore(){if(resources==null)throw new IllegalStateException("资源更新入口初始化失败，请使用内置版本");return resources;}
  @Override public void onCreate(Bundle state) {
+  registerPlugin(FloatSystemPlugin.class);
   registerPlugin(FloatUpdatesPlugin.class);
   registerPlugin(FloatGalleryPlugin.class);
   registerPlugin(FloatCallAudioPlugin.class);
@@ -32,6 +33,7 @@ public class MainActivity extends BridgeActivity {
    bridgeBuilder.setServerPath(new ServerPath(path==null?ServerPath.PathType.ASSET_PATH:ServerPath.PathType.BASE_PATH,path==null?"public":path));
   } catch(Exception error) { android.util.Log.e("FloatUpdates","Using bundled resources",error);bridgeBuilder.setServerPath(new ServerPath(ServerPath.PathType.ASSET_PATH,"public")); }
   super.onCreate(state);
+  FloatSystemPlugin.applyKeepAlive(this);
   WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
   WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
   controller.hide(WindowInsetsCompat.Type.statusBars());

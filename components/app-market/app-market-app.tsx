@@ -451,13 +451,9 @@ export function AppMarketApp({ onClose, onOpenCustomApp, onInstallToDesktop, onN
     void refreshMarket();
   }, []);
 
-  // 云端市场同步失败改为一次性弹窗（同一条错误本次只弹一次），不再常驻横幅——自部署无云端时界面保持干净
-  const dismissedMarketErrorRef = useRef("");
+  // 云端市场同步失败不弹窗打断使用，只记录到控制台；本地已安装应用照常可用。
   useEffect(() => {
-    if (marketError && dismissedMarketErrorRef.current !== marketError) {
-      dismissedMarketErrorRef.current = marketError;
-      setErrorDialog({ title: "云端市场同步失败", message: marketError });
-    }
+    if (marketError) console.warn("[app-market] 云端市场同步失败:", marketError);
   }, [marketError]);
 
   useEffect(() => {

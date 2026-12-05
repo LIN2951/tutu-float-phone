@@ -1,6 +1,6 @@
 {
   "appId": "tutumaver.float.phone.lin2951",
-  "appName": "兔版float·LIN",
+  "appName": "兔版float",
   "webDir": "mobile-dist",
   "server": {
     "androidScheme": "https",

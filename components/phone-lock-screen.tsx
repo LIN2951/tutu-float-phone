@@ -11,7 +11,7 @@ export function PhoneLockScreen({ ready, wallpaper = '', onEnter }: {
     const config = ready ? loadPhoneLock() : null;
     const glassId="phone-clock-"+useId().replace(/[^a-zA-Z0-9_-]/g,"");
     const clockText=(clock ? `${String(clock.getHours()).padStart(2, '0')}:${String(clock.getMinutes()).padStart(2, '0')}` : null)||"--:--";
-    useEffect(() => { setClock(new Date()); const t = setInterval(() => setClock(new Date()), 1000); return () => clearInterval(t); }, []);
+    useEffect(() => { const tick = () => setClock(previous => { const now = new Date(); return previous && Math.floor(previous.getTime() / 60000) === Math.floor(now.getTime() / 60000) ? previous : now; }); tick(); const t = setInterval(tick, 1000); return () => clearInterval(t); }, []);
     async function digit(d: string) { if (!ready || busy || !config?.pinHash)
         return; const next = (pin + d).slice(0, config.pinLength); setPin(next); setError(''); if (next.length === config.pinLength) {
         setBusy(true);

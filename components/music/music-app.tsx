@@ -26,6 +26,7 @@ import {
 } from "@/lib/music-service";
 import { clearMusicCloudSyncData } from "@/lib/chat-engine";
 import MusicCommentsPage from "./music-comments";
+import { saveMusicFloatSettings, useMusicFloatSettings } from "@/lib/music-float-settings";
 import {
     loadMusicBg, saveMusicBg, clearMusicBg, fileToCompressedDataUrl, appBgStyle,
     MUSIC_BG_EVENT, type MusicBgConfig, type MusicPlayerBgMode,
@@ -1496,6 +1497,24 @@ function PlaylistsTab({ player, formatTime, onPlayNetease, onPlayAll, activePlay
 }
 
 // ── Settings Tab ──
+function MusicFloatSettingsSection() {
+    const { mode, theme } = useMusicFloatSettings();
+    return (
+        <div className="music-settings-section music-qr-section">
+            <div className="music-settings-label">悬浮窗样式</div>
+            <div className="music-settings-hint">切换后立即生效。灵动岛显示在顶部状态栏里；主题隐藏了状态栏时会自动用悬浮球。</div>
+            <div className="music-bg-modes">
+                <button className="music-bg-mode" {...(mode === "island" ? { "data-on": "" } : {})} onClick={() => saveMusicFloatSettings({ mode: "island" })}>灵动岛</button>
+                <button className="music-bg-mode" {...(mode === "orb" ? { "data-on": "" } : {})} onClick={() => saveMusicFloatSettings({ mode: "orb" })}>悬浮球</button>
+            </div>
+            <div className="music-bg-modes">
+                <button className="music-bg-mode" {...(theme === "black" ? { "data-on": "" } : {})} onClick={() => saveMusicFloatSettings({ theme: "black" })}>黑色</button>
+                <button className="music-bg-mode" {...(theme === "white" ? { "data-on": "" } : {})} onClick={() => saveMusicFloatSettings({ theme: "white" })}>白色</button>
+            </div>
+        </div>
+    );
+}
+
 function MusicSettingsTab({ onBack, onSaved }: { onBack: () => void; onSaved: () => void }) {
     const [config, setConfig] = useState<MusicApiConfig>(() => loadMusicApiConfig());
     const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -1736,6 +1755,8 @@ function MusicSettingsTab({ onBack, onSaved }: { onBack: () => void; onSaved: ()
                         </button>
                     </div>
                 )}
+
+                <MusicFloatSettingsSection />
 
                 {/* Custom backgrounds: app pages + player page */}
                 <div className="music-settings-section music-qr-section">

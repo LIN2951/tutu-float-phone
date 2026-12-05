@@ -1015,3 +1015,31 @@ export async function getIntelligenceList(seedSongId: number, likePlaylistId: nu
         return (data?.data || []).map((item: any) => mapSongToSearchResult(item.songInfo || {})).filter((s: NeteaseSearchResult) => s.id);
     } catch { return []; }
 }
+
+/** Real "红心" state of the signed-in Netease account; null when it cannot be determined. */
+export async function getCloudSongLiked(songId: number): Promise<boolean | null> {
+    const base = neteaseBase();
+    if (!base || !loadNeteaseCookie()) return null;
+    try {
+        const status = await fetch(withNeteaseParams(`${base}/login/status?timestamp=${Date.now()}`)).then(r => r.json());
+        const uid = status?.data?.account?.id ?? status?.data?.profile?.userId ?? status?.account?.id;
+        if (!uid) return null;
+        const list = await fetch(withNeteaseParams(`${base}/likelist?uid=${uid}&timestamp=${Date.now()}`)).then(r => r.json());
+        return Array.isArray(list?.ids) ? list.ids.includes(songId) : null;
+    } catch {
+        return null;
+    }
+}
+
+export async function setCloudSongLiked(songId: number, liked: boolean): Promise<{ ok: boolean; message: string }> {
+    const base = neteaseBase();
+    if (!base || !loadNeteaseCookie()) return { ok: false, message: "请先在音乐设置中登录网易云账号" };
+    try {
+        const data = await fetch(withNeteaseParams(`${base}/like?id=${songId}&like=${liked}&timestamp=${Date.now()}`)).then(r => r.json());
+        return data?.code === 200
+            ? { ok: true, message: liked ? "已添加到我喜欢的音乐" : "已取消喜欢" }
+            : { ok: false, message: data?.message || data?.msg || "网易云没有接受这次操作" };
+    } catch {
+        return { ok: false, message: "网络异常，红心未同步" };
+    }
+}

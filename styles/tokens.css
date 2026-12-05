@@ -113,6 +113,8 @@
   --c-music-overlay: rgba(0, 0, 0, 0.55);
   /* 遮罩/投影 */
   --c-music-liked: #ff5468;
+  /* Like hearts are grey; --c-music-liked stays red for errors and destructive actions. */
+  --c-music-heart: #9b9ca4;
   /* 已点赞红心 */
 
   /* ── 日历色（v2 · 黑白灰色块 + 糖果事件色，默认 = light 主题） ── */
