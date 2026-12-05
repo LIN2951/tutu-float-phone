@@ -10,7 +10,7 @@ export function timelineEntryKey(e: NativeTimelineEntry): string { return `${e.s
 export function isAutomaticMemorySource(source: string): boolean {
     return ["chat", "group_chat", "moments", "phone", "sms", "chat_offline"].includes(source);
 }
-export function isAutomaticMemoryEvent(entry: NativeTimelineEntry & {transient?: boolean}): boolean {
+export function isAutomaticMemoryEvent(entry: NativeTimelineEntry): boolean {
     return !entry.transient && isAutomaticMemorySource(entry.sourceApp);
 }
 
@@ -27,7 +27,7 @@ export function chatMemoryRawVersion(m: {content: string; role: string; mediaTyp
     if (m.mediaType && m.mediaData?.label) revision.push(m.mediaData.label);
     return memoryRawVersion(JSON.stringify(revision));
 }
-export function memoryEventVersion(entry: NativeTimelineEntry & {rawVersion?: string}): string {
+export function memoryEventVersion(entry: NativeTimelineEntry): string {
     return entry.rawVersion || memoryRawVersion(entry.content);
 }
 export function rawCoverageForTimeline(entries: readonly NativeTimelineEntry[]): Record<string,string> {
@@ -35,4 +35,5 @@ export function rawCoverageForTimeline(entries: readonly NativeTimelineEntry[]):
 }
 
 /** A social post and its later comments form one selectable event. Individual row IDs remain unchanged. */
-export function memorySelectionKey(e:NativeTimelineEntry & {memoryEventGroup?: string}):string{return e.memoryEventGroup||timelineEntryKey(e);}
+export function memorySelectionKey(e:NativeTimelineEntry):string{return e.memoryEventGroup||timelineEntryKey(e);}
+

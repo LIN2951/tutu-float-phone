@@ -105,7 +105,7 @@ export function Call039LineView({
               </div> : <span className="vc-original">{content}</span>}
               <span className="vc-bubble-right">
                 {line.duration && <span className="vc-duration">{line.duration}</span>}
-
+                
               </span>
             </div>
             {!phoneBubble && hasTranslation && expanded && <div className="vc-translation">{bilingual!.translated}</div>}

@@ -1,3 +1,5 @@
+import {splitMemoryEntry} from "./memory-entry-parts";
+import {memoryRunState,updateMemoryRunState} from "./memory-runtime";
 import { projectMemoryEntry } from "./memory-event-meta";
 // lib/memory-storage.ts
 // IndexedDB persistence for long-term memory entries + short-term events + localStorage config.
@@ -55,20 +57,24 @@ function runRequest<T>(req: IDBRequest<T>): Promise<T> {
 
 // ── Long-term Entry CRUD ──
 
-export async function saveMemoryEntry(entry: MemoryEntry): Promise<void> {
-    const db = await openDb();
-    if (!db) throw new Error("记忆数据库暂时不可用，内容尚未保存，请保留草稿后重试");
-    try {
-        const tx = db.transaction(STORE_NAME, "readwrite");
-        tx.objectStore(STORE_NAME).put(entry);
-        await new Promise<void>((res, rej) => {
-            tx.oncomplete = () => res();
-            tx.onerror = () => rej(tx.error);
-            tx.onabort = () => rej(tx.error || new Error("记忆保存事务已取消，内容尚未保存"));
-        });
-    } finally {
-        db.close();
-    }
+export async function saveMemoryEntry(entry: MemoryEntry): Promise<MemoryEntry[]> {
+    const parts=splitMemoryEntry(entry);
+    const db=await openDb();if(!db)throw new Error("记忆数据库暂时不可用，内容尚未保存，请保留草稿后重试");
+    try{await new Promise<void>((resolve,reject)=>{
+      const tx=db.transaction(STORE_NAME,"readwrite"),store=tx.objectStore(STORE_NAME);
+      tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error||new Error("记忆保存事务已取消"));tx.onerror=()=>reject(tx.error);
+      const read=store.getAll();read.onsuccess=()=>{
+        const existing=read.result as MemoryEntry[];
+        const stale=existing.filter(e=>e.id===entry.id);
+        const ids=new Set(stale.map(e=>e.id));
+        for(const e of stale)if(!parts.some(p=>p.id===e.id))store.delete(e.id);
+        for(const part of parts)store.put(part);
+        if(parts.length>1||stale.length>1)for(const e of existing){
+          const refs=e.metadata?.sourceLongTermIds;
+          if(e.type==='core'&&Array.isArray(refs)&&refs.some(id=>ids.has(String(id))))store.put({...e,metadata:{...e.metadata,sourceLongTermIds:[...new Set([...refs.filter(id=>!ids.has(String(id))),...parts.map(p=>p.id)])]}});
+        }
+      };
+    });return parts;}finally{db.close();}
 }
 
 export async function loadMemoryEntries(characterId: string): Promise<MemoryEntry[]> {
@@ -211,7 +217,8 @@ export function getEventCounter(characterId: string): number {
     return val ? parseInt(val, 10) || 0 : 0;
 }
 
-export function incrementEventCounter(characterId: string): number {
+export function incrementEventCounter(characterId: string, at?: string): number {
+    if(!memoryRunState(characterId).baseline){const time=Date.parse(at||new Date().toISOString());updateMemoryRunState(characterId,{baseline:new Date((Number.isFinite(time)?time:Date.now())-1).toISOString(),historyPending:true});kvSet(EVENT_COUNTER_PREFIX+characterId,"0");}
     const next = getEventCounter(characterId) + 1;
     if (typeof window !== "undefined") {
         kvSet(EVENT_COUNTER_PREFIX + characterId, String(next));
@@ -262,3 +269,7 @@ export function setLastCoreSummarizedTimestamp(characterId: string, ts: string):
     if (typeof window === "undefined") return;
     kvSet(LAST_CORE_SUMMARY_TS_PREFIX + characterId, ts);
 }
+
+export function acknowledgeMemoryEvents(characterId:string,count:number){kvSet(EVENT_COUNTER_PREFIX+characterId,String(Math.max(0,getEventCounter(characterId)-Math.max(0,count))));}
+
+export function acknowledgeCoreEvents(characterId:string,count:number){kvSet(CORE_COUNTER_PREFIX+characterId,String(Math.max(0,getCoreMemoryCounter(characterId)-Math.max(0,count))));}

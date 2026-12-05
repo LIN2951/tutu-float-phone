@@ -1,6 +1,6 @@
-import { loadNetflixProjectionEntries, netflixPausedContext } from './netflix-storage';
 import {dialogueUnits,type RawDialogueRow,type RawMemoryProjection} from './raw-memory-dialogue';
 import { chatMemoryRawVersion, memoryRawVersion, memoryEventVersion, timelineEntryKey, isAutomaticMemoryEvent } from "./memory-classification";
+import { loadNetflixProjectionEntries, netflixPausedContext } from './netflix-storage';
 import { chatGiftSourceLabel } from "./chat-gift-label";
 import { contactIntroductionEntries } from "./contact-introduction";
 import {loadCity,cityEntries} from './icity-store';
@@ -24,18 +24,17 @@ import type { MemoryConfig } from "./memory-types";
 import { estimateTokens } from "./token-counter";
 import { loadStoryProjectionEntries } from "./story-storage";
 import { buildTwoLevelMomentThreads } from "./moments-comment-threading";
-import { loadVnProjectionEntries } from "./vn-storage";
 import { loadMapProjectionEntries, loadMapSharedProjectionEntries } from "./map-storage";
 import { loadGameProjectionEntries } from "./game-storage";
 import { loadDiaryEntries } from "./diary-entry-storage";
 import type { DiaryEntry, DiaryEntryBlock } from "./diary-entry-types";
 
 import { loadXiaohongshuProjectionEntries } from "./xiaohongshu-memory";
+import { loadYtbProjectionEntries } from "./ytb-memory";
 import { loadWeverseProjectionEntries } from "./weverse-memory";
 import { getTwitterPrivateAccountContext, loadTwitterProjectionEntries } from "./twitter-storage";
 import { formatXiaohongshuShareForPrompt } from "./chat-share";
 import { loadInterviewMagazineProjectionEntries } from "./interview-magazine-memory";
-import { loadCoCreateProjectionEntries } from "./cocreate-memory";
 import { stripStateAndInnerForPrompt } from "./prompt-sanitizer";
 import { renderUserNameMacro } from "./user-macro";
 import { loadChatOfflineProjectionEntries } from "./chat-offline-storage";
@@ -94,8 +93,8 @@ export type NativeTimelineEntry = {
     dialogue?: RawDialogueRow;
     dialogueRows?: RawDialogueRow[];
     id: string;
-    sourceApp: "netflix" | "chat" | "sms" | "moments" | "story" | "vn" | "map" | "game" | "diary" | "xiaohongshu" | "weverse" | "twitter" | "interview_magazine" | "cocreate" | "checkphone" | "custom_app" | "worldline" | "phone";
-    sourceDetail?: "netflix" | "direct" | "sms" | "group" | "system" | "story" | "chat_offline" | "game" | "diary_entry" | "notewall" | "xiaohongshu" | "weverse" | "twitter" | "black_market_theater" | "interview_issue" | "interview_shared_issue" | "cocreate_project" | "checkphone" | "custom_app_event" | "worldline_event" | "worldline_shared_event" | "phone_call"; // chat sub-type: 1:1 vs group chat vs system note
+    sourceApp: "netflix" | "chat" | "sms" | "moments" | "story" | "vn" | "map" | "game" | "diary" | "xiaohongshu" | "weverse" | "ytb" | "twitter" | "interview_magazine" | "cocreate" | "checkphone" | "custom_app" | "worldline" | "phone";
+    sourceDetail?: "netflix" | "direct" | "sms" | "group" | "system" | "story" | "chat_offline" | "game" | "diary_entry" | "notewall" | "xiaohongshu" | "weverse" | "ytb" | "twitter" | "black_market_theater" | "interview_issue" | "interview_shared_issue" | "cocreate_project" | "checkphone" | "custom_app_event" | "worldline_event" | "worldline_shared_event" | "phone_call"; // chat sub-type: 1:1 vs group chat vs system note
     authorType?: "user" | "character" | "npc"; // who authored this entry
     postAuthorType?: "user" | "character"; // for moments: who owns the parent post
     sessionId?: string;
@@ -685,40 +684,7 @@ export function loadNativeTimeline(
         });
     }
 
-    // ── Black market theater projections ──
-    const theaterEntries: Array<{id:string;timestamp:string;content:string}> = [];
-    for (const theaterEntry of theaterEntries) {
-        entries.push({
-            id: theaterEntry.id,
-            sourceApp: "story",
-            sourceDetail: "black_market_theater",
-            timestamp: theaterEntry.timestamp,
-            content: formatStoredPromptEventContent(theaterEntry.content, {
-                label: "小剧场",
-                timestamp: theaterEntry.timestamp,
-                timeAware,
-                timestampOptions,
-            }),
-        });
-    }
-
-    // ── VN projections ──
-    const vnEntries = loadVnProjectionEntries(characterId, {
-        afterTimestamp: options?.afterTimestamp,
-    });
-    for (const vnEntry of vnEntries) {
-        entries.push({
-            id: vnEntry.id,
-            sourceApp: "vn",
-            timestamp: vnEntry.timestamp,
-            content: formatStoredPromptEventContent(vnEntry.content, {
-                label: "事件",
-                timestamp: vnEntry.timestamp,
-                timeAware,
-                timestampOptions,
-            }),
-        });
-    }
+    // Retired VN/theater apps retain legacy data, but no longer project new raw memory.
 
     // Adventure is an isolated instance: its summaries never enter main-world memory.
 
@@ -784,11 +750,16 @@ export function loadNativeTimeline(
         });
     }
 
-    // ── Weverse projections ──
     for (const item of loadNetflixProjectionEntries(characterId, options?.afterTimestamp)) {
         entries.push({ ...item, sourceApp: "netflix", sourceDetail: "netflix", authorType: "character" });
     }
 
+    for (const item of loadYtbProjectionEntries(characterId, options?.afterTimestamp)) {
+        entries.push({ ...item, id: item.id, sourceApp: "ytb", sourceDetail: "ytb", shared: item.shared, sourceKeys: item.sourceKeys, authorType: "character", timestamp: item.timestamp,
+            content: formatStoredPromptEventContent(item.content, { label: "Youtube", timestamp: item.timestamp, timeAware, timestampOptions }) });
+    }
+
+    // ── Weverse projections ──
     const weverseEntries = loadWeverseProjectionEntries(characterId, {
         afterTimestamp: options?.afterTimestamp,
     });
@@ -873,26 +844,7 @@ export function loadNativeTimeline(
         });
     }
 
-    // ── Co-create projections ──
-    const cocreateEntries = loadCoCreateProjectionEntries(characterId, {
-        afterTimestamp: options?.afterTimestamp,
-    });
-    for (const cocreateEntry of cocreateEntries) {
-        entries.push({
-            id: cocreateEntry.id,
-            sourceApp: "cocreate",
-            sourceDetail: "cocreate_project",
-            authorType: "character",
-            sessionId: cocreateEntry.sessionId,
-            timestamp: cocreateEntry.timestamp,
-            content: formatStoredPromptEventContent(cocreateEntry.content, {
-                label: "共创",
-                timestamp: cocreateEntry.timestamp,
-                timeAware,
-                timestampOptions,
-            }),
-        });
-    }
+    // Retired co-create app: preserve legacy records without injecting them.
 
     // ── Custom app timeline events ──
     for (const message of loadLysn().messages.filter(message => message.characterId === characterId && message.sender === "artist" && message.kind !== "notice" && !message.opener && Number.isFinite(message.createdAt)).slice(-40)) {
@@ -984,7 +936,7 @@ export function loadNativeTimeline(
 }
 
 // Fixed order — lower = further from LLM output (appears higher in prompt)
-const FEATURE_ORDER: Record<string, number> = { map: 0, game: 0.5, moments: 1, xiaohongshu: 1.5, weverse: 1.6, netflix: 1.605, twitter: 1.65, checkphone: 1.7, story: 2, vn: 2, theater: 2.2, interview: 2.35, cocreate: 2.4, diary_entry: 2.45, notewall: 2.5, custom_app: 2.6, worldline: 2.7, phone: 2.8, group_chat: 3, sms: 3.7, chat: 4 };
+const FEATURE_ORDER: Record<string, number> = { map: 0, game: 0.5, moments: 1, xiaohongshu: 1.5, weverse: 1.6, netflix: 1.605, ytb: 1.61, twitter: 1.65, checkphone: 1.7, story: 2, vn: 2, theater: 2.2, interview: 2.35, cocreate: 2.4, diary_entry: 2.45, notewall: 2.5, custom_app: 2.6, worldline: 2.7, phone: 2.8, group_chat: 3, sms: 3.7, chat: 4 };
 // Map appId → XML tag name for the "current feature" wrapper
 const FEATURE_TAG: Record<string, string> = {
     chat: "recent_chat",
@@ -999,6 +951,7 @@ const FEATURE_TAG: Record<string, string> = {
     xiaohongshu: "recent_xiaohongshu",
     weverse: "recent_weverse",
     netflix: "recent_netflix",
+    ytb: "recent_youtube",
     twitter: "recent_twitter",
     checkphone: "recent_checkphone",
     interview_magazine: "recent_interview",
@@ -1227,8 +1180,11 @@ export function prepareShortTermContext(
         raw.push({ tag: "recent_xiaohongshu", order: FEATURE_ORDER.xiaohongshu, entries: xiaohongshuEntries });
     }
 
+    const youtubeEntries = timeline.filter(e => e.sourceApp === "ytb");
+    if (youtubeEntries.length) raw.push({ tag: "recent_youtube", order: FEATURE_ORDER.ytb, entries: youtubeEntries });
     const netflixTimelineEntries = timeline.filter(e => e.sourceApp === "netflix");
     if (netflixTimelineEntries.length) raw.push({ tag: "recent_netflix", order: FEATURE_ORDER.netflix, entries: netflixTimelineEntries });
+
     const weverseTimelineEntries = timeline.filter(e => e.sourceApp === "weverse");
     if (weverseTimelineEntries.length > 0) {
         raw.push({ tag: "recent_weverse", order: FEATURE_ORDER.weverse, entries: weverseTimelineEntries });
@@ -1526,8 +1482,11 @@ export function prepareGroupShortTermContext(
         raw.push({ tag: "recent_xiaohongshu", order: FEATURE_ORDER.xiaohongshu, entries: xiaohongshuEntries });
     }
 
+    const youtubeEntries = timeline.filter(e => e.sourceApp === "ytb");
+    if (youtubeEntries.length) raw.push({ tag: "recent_youtube", order: FEATURE_ORDER.ytb, entries: youtubeEntries });
     const netflixTimelineEntries = timeline.filter(e => e.sourceApp === "netflix");
     if (netflixTimelineEntries.length) raw.push({ tag: "recent_netflix", order: FEATURE_ORDER.netflix, entries: netflixTimelineEntries });
+
     const weverseTimelineEntries = timeline.filter(e => e.sourceApp === "weverse");
     if (weverseTimelineEntries.length > 0) {
         raw.push({ tag: "recent_weverse", order: FEATURE_ORDER.weverse, entries: weverseTimelineEntries });
@@ -1662,6 +1621,7 @@ export function prepareGroupShortTermContext(
                                 entry.sourceApp === "xiaohongshu" ? "recent_xiaohongshu" :
                                     entry.sourceApp === "weverse" ? "recent_weverse" :
                                     entry.sourceApp === "netflix" ? "recent_netflix" :
+                                    entry.sourceApp === "ytb" ? "recent_youtube" :
                                     entry.sourceApp === "twitter" ? "recent_twitter" :
                                     entry.sourceApp === "checkphone" ? "recent_checkphone" :
                                         entry.sourceApp === "sms" ? "recent_sms" :
@@ -1722,3 +1682,5 @@ export function formatTimelineForSummarization(
         count: entries.length,
     };
 }
+
+

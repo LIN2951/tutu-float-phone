@@ -276,31 +276,6 @@ export function buildEditableGroupRoundText(
         .join("\n\n");
 }
 
-function scheduleGroupMemorySummarization(
-    participantIds: string[],
-    chars: ReturnType<typeof loadCharacters>,
-    history: ChatMessage[],
-    replyCount: number,
-): void {
-    const lastMessage = history[history.length - 1];
-    const userEventCount = lastMessage?.role === "user" ? 1 : 0;
-    const totalNewEvents = userEventCount + (replyCount > 0 ? 1 : 0);
-    if (loadMemoryConfig().shortTermAllowedSources?.group_chat === false) return;
-    if (totalNewEvents <= 0) return;
-
-    const uniqueParticipantIds = [...new Set(participantIds)];
-    for (const characterId of uniqueParticipantIds) {
-        const character = chars.find(c => c.id === characterId);
-        if (!character) continue;
-
-        for (let i = 0; i < totalNewEvents; i++) {
-            incrementEventCounter(characterId);
-        }
-
-        maybeRunSummarization(characterId, character.name)
-            .catch(err => console.warn("[GroupChat] Memory counter/summarization failed:", err));
-    }
-}
 
 /**
  * Shared prompt builder for group chat — used by both generate and preview.
@@ -1195,9 +1170,6 @@ export async function generateGroupChatCompletion(
         }
     }
 
-    if (!options?.skipMemorySummarization) {
-        scheduleGroupMemorySummarization(participantIds, chars, history, finalResults.length);
-    }
 
     return finalResults;
 }

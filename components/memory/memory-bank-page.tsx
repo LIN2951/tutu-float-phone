@@ -1,7 +1,11 @@
 "use client";
+import {memoryContentLimit,splitMemoryText} from "@/lib/memory-entry-parts";
+import {memoryRunState,pauseMemoryRun,resumeMemoryRun} from "@/lib/memory-runtime";
 import { ChatMemorySelector } from './chat-memory-selector';
-import { summarizeWeverseLive } from "@/lib/live-world-sync";
+import { batchSyncLiveMemory } from "@/lib/live-memory-sync";
 import { loadWeverseState } from "@/lib/weverse-storage";
+import { ytbMemorySources } from "@/lib/ytb-memory";
+
 
 import { Component, useState, useEffect, useCallback, useMemo, type CSSProperties, type ReactNode } from "react";
 import { Trash2, Zap, Clock, Users, Archive, AlertCircle, Search, Brain, FileText, MoreHorizontal, Plus, Edit3, X, Check, ChevronRight, Filter, type LucideIcon } from "lucide-react";
@@ -29,6 +33,8 @@ import { hydrateChatStorage } from "@/lib/chat-storage";
 import { filterTimelineByAllowedSources, loadNativeTimeline, type NativeTimelineEntry } from "@/lib/short-term-assembler";
 import { isSharedMemoryEvent, timelineEntryKey, memorySelectionKey } from "@/lib/memory-classification";
 import { memoryDateLabel, validMemoryDate, type SummarySegment } from "@/lib/memory-event-meta";
+import { loadYtbState, saveYtbState } from "@/lib/ytb-storage";
+import { summarizeYtbSources } from "@/lib/ytb-summary";
 import { runSummarizationPipeline } from "@/lib/memory-summarizer";
 import { runCoreMemoryPipeline } from "@/lib/core-memory-builder";
 import { resolveAuxiliaryApiConfig, resolveUserIdentity } from "@/lib/settings-storage";
@@ -50,7 +56,7 @@ const MEMORY_TOKEN_BUDGET_STEP: Record<MemoryBudgetKey, number> = {
     coreMemoryTokenBudget: 1000,
     longTermTokenBudget: 1000,
 };
-const MANUAL_MEMORY_CONTENT_LIMIT = 3000;
+
 // 详情页时间线最多解析渲染的条数：全量历史可能有几万条，
 // 一次性解析+渲染会把 iOS Safari 的单页内存顶爆（灰屏杀页）
 const MEMORY_TIMELINE_ENTRY_CAP = 2000;
@@ -96,6 +102,7 @@ const MEMORY_SOURCE_OPTIONS: Array<{ key: MemorySourceKey; label: string }> = [
     { key: "xiaohongshu", label: "小红书" },
     { key: "weverse", label: "Weverse" },
     { key: "netflix", label: "Netflix 观影回传" },
+    { key: "ytb", label: "Youtube（可随录播删除）" },
     { key: "interview_magazine", label: "在场访谈" },
     { key: "game", label: "内置小游戏" },
     { key: "story", label: "剧情" },
@@ -219,6 +226,8 @@ export function MemoryBankPage({
     const [shortTermEvents, setShortTermEvents] = useState<NativeTimelineEntry[]>([]);
     const [sharedEvents, setSharedEvents] = useState<NativeTimelineEntry[]>([]);
     const [expandedId, setExpandedId] = useState<string | null>(null);
+    const [,refreshRunState]=useState(0);
+    useEffect(()=>{const refresh=()=>refreshRunState(n=>n+1);window.addEventListener("memory-run-updated",refresh);return()=>window.removeEventListener("memory-run-updated",refresh);},[]);
     const [loading, setLoading] = useState(false);
     const [selecting, setSelecting] = useState(false);
     const [chatSelectionOpen, setChatSelectionOpen] = useState(false);
@@ -356,7 +365,7 @@ export function MemoryBankPage({
     useEffect(() => {
         if(view !== "detail" || !selectedCharId)return;
         const refresh=()=>{void loadDetailData(selectedCharId);};
-        const names = ["worldline-updated", "memory-sources-updated", "weverse-updated", "netflix-updated"];
+        const names = ["memory-run-updated", "worldline-updated", "memory-sources-updated", "ytb-updated", "weverse-updated", "netflix-updated"];
         names.forEach(name => window.addEventListener(name, refresh));
         return () => names.forEach(name => window.removeEventListener(name, refresh));
     },[view,selectedCharId,loadDetailData]);
@@ -395,6 +404,7 @@ export function MemoryBankPage({
 
     const handleManualSummarize = async (range: SummarizeRange = "auto") => {
         if (!selectedCharId || summarizing) return;
+        resumeMemoryRun(selectedCharId);
         setSummarizeRangeOpen(false);
         setSummarizing(true);
         try {
@@ -408,8 +418,8 @@ export function MemoryBankPage({
                 selectedCharId,
                 afterTimestamp ? { afterTimestamp, summaryWatermark: range === "auto" } : undefined,
             ).length;
-            if (timelineCount < 4) {
-                showNotice("所选范围内事件不足 4 条");
+            if (timelineCount < 1) {
+                showNotice("所选范围没有可总结的事件");
                 return;
             }
 
@@ -419,7 +429,7 @@ export function MemoryBankPage({
                 range === "all" ? { force: true } : sinceTimestamp ? { sinceTimestamp } : undefined,
             );
             if (result.success) {
-                showNotice("总结完成");
+                showNotice("本轮总结已保存；剩余内容请查看进度或再次手动继续，不会后台连续追完。");
                 loadDetailData(selectedCharId);
                 loadCharacterList();
             } else {
@@ -435,17 +445,9 @@ export function MemoryBankPage({
 
     const handleManualRebuildCore = async () => {
         if (!selectedCharId || rebuildingCore) return;
+        resumeMemoryRun(selectedCharId);
         setRebuildingCore(true);
         try {
-            const lastCoreSummarizedAt = getLastCoreSummarizedTimestamp(selectedCharId);
-            const longTermEntries = await loadMemoryEntriesByType(selectedCharId, "long_term");
-            const pendingLongTermCount = longTermEntries.filter(entry =>
-                !lastCoreSummarizedAt || entry.createdAt > lastCoreSummarizedAt
-            ).length;
-            if (pendingLongTermCount === 0) {
-                showNotice(lastCoreSummarizedAt ? "没有新的长期记忆需要总结" : "没有可用于总结核心记忆的长期记忆");
-                return;
-            }
 
             const result = await runCoreMemoryPipeline(selectedCharId, selectedChar?.name ?? "");
             if (result.success) {
@@ -569,10 +571,6 @@ export function MemoryBankPage({
         if (!validMemoryDate(start) || !validMemoryDate(end) || (end && !start) || (start && end && end < start)) {
             showNotice("请填写有效时间：YYYY-MM 或 YYYY-MM-DD，结束不得早于开始"); return;
         }
-        if (content.length > MANUAL_MEMORY_CONTENT_LIMIT) {
-            showNotice(`记忆内容过长，请控制在 ${MANUAL_MEMORY_CONTENT_LIMIT} 字以内`);
-            return;
-        }
 
         setSavingMemory(true);
         try {
@@ -580,7 +578,7 @@ export function MemoryBankPage({
             const type = memoryEditor.type;
             const source = memoryEditor.entry;
             const contentChanged = !source || source.content.trim() !== content || String(source.metadata?.occurredFrom || "") !== start || String(source.metadata?.occurredTo || "") !== end;
-            const embedding = type === "long_term" && !memoryEditor.metadata?.manualSelection
+            const embedding = type === "long_term" && content.length <= memoryContentLimit(type) && !memoryEditor.metadata?.manualSelection
                 ? (contentChanged ? await maybeBuildManualMemoryEmbedding(type, `${start}${end ? ` — ${end}` : ""} ${content}`) : source?.embedding)
                 : undefined;
             const entry: MemoryEntry = source
@@ -618,18 +616,14 @@ export function MemoryBankPage({
                     },
                 };
 
-            await saveMemoryEntry(entry);
+            const savedParts=await saveMemoryEntry(entry);
             // A confirmed manual long-term entry counts once, without starting an API request here.
             if (!source && type === 'long_term' && entry.metadata?.manualSelection) incrementCoreMemoryCounter(selectedCharId);
-            if (type === "core") {
-                setCoreEntries(prev => source ? prev.map(item => item.id === entry.id ? entry : item) : [...prev, entry]);
-            } else {
-                setLongTermEntries(prev => source ? prev.map(item => item.id === entry.id ? entry : item) : [...prev, entry]);
-            }
+            await loadDetailData(selectedCharId);
             setMemoryEditor(null);
-            setExpandedId(entry.id);
+            setExpandedId(savedParts[0]?.id||entry.id);
             loadCharacterList();
-            showNotice(type === "core" ? "核心记忆已保存" : "长期记忆已保存");
+            showNotice((type === "core" ? "核心记忆" : "长期记忆")+`已保存${savedParts.length>1?`，按上限拆为 ${savedParts.length} 条`:""}`);
         } catch (error) {
             console.error("[MemoryBank] Save manual memory failed:", error);
             showNotice("记忆保存失败: " + String(error));
@@ -642,6 +636,7 @@ export function MemoryBankPage({
         const label = type === "core" ? "核心记忆" : "长期记忆";
         return (
             <>
+                {selectedCharId&&type==="long_term"&&(memoryRunState(selectedCharId).historyPending||memoryRunState(selectedCharId).pending||memoryRunState(selectedCharId).error)&&<p className="menu-desc" role="status">{memoryRunState(selectedCharId).historyPending?"存在未补总结的旧历史，可选择日期范围手动提炼。 ":""}{memoryRunState(selectedCharId).pending?`待处理约 ${memoryRunState(selectedCharId).pending} 条事件。 `:""}{memoryRunState(selectedCharId).error||""} 自动请求有上限，失败后冷却；不会后台连续处理全部历史。</p>}
                 {entries.length > 0 && (
                     <div className="mem-entry-toolbar">
                         <button
@@ -727,7 +722,7 @@ export function MemoryBankPage({
                                     </div>
                                 </div>
                             </div>
-                            <div className="ts-12 leading-[1.7]">
+                            <div className="ts-12 leading-[1.7]" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                                 {expandedId === entry.id
                                     ? entry.content
                                     : entry.content.length > 100
@@ -757,15 +752,15 @@ export function MemoryBankPage({
         } catch (error) { showNotice(`提炼失败：${String(error)}`); }
         finally { setSummarizing(false); }
     };
-    const refreshWeverseMemory = async () => {
-        if (!selectedCharId || summarizing) return;
+    const refreshYoutubeMemory = async () => {
+        if (summarizing) return;
         setSummarizing(true);
         try {
-            const lives = loadWeverseState().lives.filter(l => !l.official && l.status === "ended" && (l.participantPresence.some(p => p.characterId === selectedCharId) || l.viewerPresence.some(p => p.characterId === selectedCharId)));
-            for (const live of lives) await summarizeWeverseLive(live.id, selectedCharId);
+            if(!selectedCharId)return;
+            const result=await batchSyncLiveMemory(selectedCharId);
             await loadDetailData(selectedCharId);
-            showNotice(lives.length ? "直播记忆已按实际互动与观看范围同步" : "暂无可同步的直播记忆");
-        } catch (error) { showNotice(`同步失败：${String(error)}`); }
+            showNotice(`同步 ${result.synced} 段，跳过已同步 ${result.skipped} 段${result.failed.length?`；${result.failed.length} 场失败，可重试`:""}`);
+        } catch(error) { showNotice(`同步失败：${String(error)}`); }
         finally { setSummarizing(false); }
     };
     const renderSelectableTimeline = (events: NativeTimelineEntry[]) => {
@@ -785,7 +780,7 @@ export function MemoryBankPage({
                         <button className="ui-btn" onClick={() => setChatSelectionOpen(true)} disabled={summarizing || selecting}>选择 Chat 提炼</button>
                         <button className="ui-btn" disabled={summarizing} onClick={() => { setSelecting(v => !v); setPickedEntries(new Set()); }}>{selecting ? "取消选择" : "选择其他事件"}</button>
                         {selecting && <button className="ui-btn ui-btn-primary" disabled={!pickedEntries.size || summarizing} onClick={prepareSelectedSummary}>{summarizing ? "提炼中…" : `提炼所选 ${pickedEntries.size} 条`}</button>}
-                        {!selecting && <button className="ui-btn" disabled={summarizing} onClick={refreshWeverseMemory}>{summarizing ? "同步中…" : "同步直播记忆"}</button>}
+                        {!selecting && <button className="ui-btn" disabled={summarizing} onClick={refreshYoutubeMemory}>{summarizing ? "同步中…" : "同步直播记忆"}</button>}
                     </div>}
                     {selecting && <p className="ts-12 text-secondary">按完整事件选择，下方展示事件全文。生成草稿后可编辑、确认保存；取消不改变自动总结进度。</p>}
                     <MemoryDetailBoundary>
@@ -908,7 +903,9 @@ export function MemoryBankPage({
                         ? "记录稳定、长期影响角色判断的事实，例如关系身份、重大约定、长期设定。"
                         : "记录一次重要事件、承诺、偏好、关系变化，后续对话会参考。";
                     const contentLength = memoryEditor.content.trim().length;
-                    const overLimit = contentLength > MANUAL_MEMORY_CONTENT_LIMIT;
+                    const limit=memoryContentLimit(memoryEditor.type);
+                    const overLimit = contentLength > limit;
+                    const partCount=splitMemoryText(memoryEditor.content,limit).length;
                     return (
                         <div className="modal-overlay modal-overlay-bottom" data-ui="modal" onClick={() => savingMemory ? undefined : setMemoryEditor(null)}>
                             <div className="modal-sheet mem-edit-sheet" data-ui="modal-sheet" onClick={event => event.stopPropagation()}>
@@ -924,7 +921,7 @@ export function MemoryBankPage({
                                     <button
                                         className="modal-header-btn modal-header-btn-action"
                                         onClick={handleSaveManualMemory}
-                                        disabled={savingMemory || !contentLength || overLimit}
+                                        disabled={savingMemory || !contentLength}
                                     >
                                         <Check size={18} />
                                     </button>
@@ -948,14 +945,14 @@ export function MemoryBankPage({
                                     />}
                                     <div className={`mem-edit-footer ${overLimit ? "is-over-limit" : ""}`}>
                                         <span>{isCore ? "CORE" : "LONG TERM"}</span>
-                                        <span>{contentLength}/{MANUAL_MEMORY_CONTENT_LIMIT}</span>
+                                        <span>{contentLength} 字 · 每条最多 {limit} 字{overLimit?`，保存时拆为至少 ${partCount} 条`:""}</span>
                                     </div>
                                     <button
                                         className="ui-btn ui-btn-primary mem-edit-save-btn"
                                         onClick={handleSaveManualMemory}
-                                        disabled={savingMemory || !contentLength || overLimit}
+                                        disabled={savingMemory || !contentLength}
                                     >
-                                        {savingMemory ? "保存中..." : "保存记忆"}
+                                        {savingMemory ? "保存中..." : overLimit?"拆分保存记忆":"保存记忆"}
                                     </button>
                                 </div>
                             </div>
@@ -1059,6 +1056,7 @@ export function MemoryBankPage({
                                         <span style={{ width: 44 }} />
                                     </div>
                                     <div className="modal-body modal-body-tight" data-ui="modal-body">
+                                        <p className="menu-desc" style={{padding:12}}>每次最多1组（80个完整事件、约16000字素材）。只处理未总结的部分；再次选择同一范围可继续。关闭本窗口不会发起请求。</p>
                                         <div className="menu-group">
                                             {SUMMARIZE_RANGE_OPTIONS.map(option => (
                                                 <button
@@ -1081,6 +1079,10 @@ export function MemoryBankPage({
                     </>
                 )}
 
+                {selectedCharId&&<div className="menu-group" style={{padding:12,display:'grid',gap:8}}>
+                    <p className="menu-desc" role="status">{memoryRunState(selectedCharId).paused?'该角色总结已暂停。':'每轮最多请求1组，完成后不连续追历史。'}{memoryRunState(selectedCharId).pending?` 剩余约 ${memoryRunState(selectedCharId).pending} 个事件。`:''}{memoryRunState(selectedCharId).rangeFrom?` 最近一组：${memoryRunState(selectedCharId).rangeFrom?.slice(0,10)} 至 ${memoryRunState(selectedCharId).rangeTo?.slice(0,10)}。`:''}{memoryRunState(selectedCharId).historyPending?' 旧历史仍保留，可选择范围手动继续。':''}{memoryRunState(selectedCharId).error||''}</p>
+                    <button className="ui-btn" onClick={()=>memoryRunState(selectedCharId).paused?resumeMemoryRun(selectedCharId):pauseMemoryRun(selectedCharId)}>{memoryRunState(selectedCharId).paused?'恢复自动总结（下次活动时检查）':'暂停总结／取消当前请求'}</button>
+                </div>}
                 {/* Memory source filter — one entry row, full picker lives in a bottom sheet */}
                 <p className="menu-group-desc mx-2">记忆来源</p>
                 <div className="menu-group">
@@ -1405,3 +1407,4 @@ export function MemoryBankPage({
         </div>
     );
 }
+

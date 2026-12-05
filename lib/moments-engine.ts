@@ -277,6 +277,7 @@ async function resolveAssemblerInput(
     const scheduleSummary = isNPC ? undefined : buildCalendarScheduleMarker("character", characterId, getWeekStartIso(new Date()));
 
     const input: AssemblerInput = {
+        
         character,
         history: [],
         preset,

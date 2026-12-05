@@ -9,11 +9,12 @@ const forbidden = () => { writes++; throw Error('Manual draft changed automatic 
 const classification={exports:{}};
 new Function('require','module','exports',ts.transpileModule(fs.readFileSync(path.join(root,'lib/memory-classification.ts'),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(require,classification,classification.exports);
 const mocks = {
+  "./memory-runtime": {withMemoryRun:(_id,fn)=>fn(),memoryRunSignal:()=>undefined,memoryRunState:()=>({}),updateMemoryRunState:forbidden,memoryRunFailed:forbidden,memoryRunSucceeded:forbidden},
   './memory-classification': classification.exports,
   './memory-event-meta': { memoryOccurredDay: s => s.slice(0, 10) },
   './memory-types': { DEFAULT_SUMMARIZATION_PROMPT: '{{char}} {{earliest}} {{latest}} {{events}}' },
   './memory-storage': {
-    loadMemoryConfig: () => ({ vectorRecallEnabled: true }),
+    loadMemoryConfig: () => ({ vectorRecallEnabled: true }), getEventCounter:()=>0,
     getLastSummarizedTimestamp: () => '2026-12-01T00:00:00Z',
     loadMemoryEntries: forbidden, saveMemoryEntry: forbidden, deleteMemoryEntries: forbidden,
     resetEventCounter: forbidden, setLastSummarizedTimestamp: forbidden,

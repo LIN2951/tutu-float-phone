@@ -1,4 +1,5 @@
 import { recordErrorDiagnostic } from "./error-diagnostics";
+import {nativeOnlineVoice} from './native-online-voice';
 import {imagePromptLanguageInstruction} from './image-prompt-language';
 import { MUSIC_SHARE_FORMAT_INSTRUCTION } from "./music-share-format";
 import {inspectionIntentInstruction,extractInspectionIntent,inspectionStreamFilter} from './phone-inspection-settings';
@@ -74,7 +75,8 @@ import {
     type LlmToolCallDelta,
     type LlmToolDefinition,
 } from "./llm-provider-adapter";
-import { setDebugPromptSnapshot, type DebugPromptSnapshot } from "./debug-store";
+
+import { setDebugPromptSnapshot, beginDebugTokenRound, finishDebugTokenRound, failDebugTokenRound, mergeDebugStreamUsage, type DebugTokenUsage, type DebugPromptSnapshot } from "./debug-store";
 import { extractFinishReason } from "./api-helpers";
 import { fetchLlmPayload } from "./llm-http";
 import { loadMemoryConfig, incrementEventCounter } from "./memory-storage";
@@ -393,6 +395,7 @@ export function applyVisionImagePromptLimit(history: ChatMessage[], limitValue: 
 
 export type DebugPromptRequestOptions = {
     appId?: string;
+    operation?: string;
     appTags?: string[];
     debugSessionId?: string;
 };
@@ -406,6 +409,7 @@ type ChatPromptBuildOptions = {
     timedWakeIntent?: string;
     periodCareContext?: string;
     appId?: string;
+    operation?: string;
     appTags?: string[];
     attachedImages?: string[];
     excludeOfflineSessionId?: string;
@@ -589,6 +593,8 @@ export function publishDebugPromptSnapshot(params: {
     options?: DebugPromptRequestOptions;
     requestKind: "completion" | "native-tools" | "native-tools-stream";
     tools?: LlmToolDefinition[];
+    actualRequest?: boolean;
+    
 }): DebugPromptSnapshot {
     const { request, config, preset, meta, options, requestKind, tools } = params;
     const snapshot: DebugPromptSnapshot = {
@@ -599,14 +605,20 @@ export function publishDebugPromptSnapshot(params: {
         providerKind: request.providerKind,
         model: config.defaultModel,
         appId: options?.appId ?? "chat",
+        operation: options?.operation,
         appTags: options?.appTags,
         sessionId: options?.debugSessionId,
         characterName: meta?.characterName,
         presetName: preset?.name || "默认预设",
         messages: debugMessagesFromRequest(request),
+        
         tools: tools?.map(tool => ({ name: tool.name, description: tool.description })),
+        toolPayload: request.body.tools ? JSON.stringify(request.body.tools, null, 2) : undefined,
     };
-    if (typeof window !== "undefined") setDebugPromptSnapshot(snapshot);
+    if (typeof window !== "undefined") {
+        setDebugPromptSnapshot(snapshot);
+        if (params.actualRequest) beginDebugTokenRound(snapshot, tools, request.messagesForLog);
+    }
     return snapshot;
 }
 
@@ -629,7 +641,7 @@ async function applyChatPluginLlmRequest<T extends { role: string }>(
     purpose: string,
     sessionId?: string,
 ): Promise<{ messages: T[]; preset: PresetConfig | null }> {
-    messages=[{role:"system",content:imagePromptLanguageInstruction()} as unknown as T,...messages];
+    messages=[{role:"system",content:nativeOnlineVoice(purpose)+"\n"+imagePromptLanguageInstruction()} as unknown as T,...messages];
     if (typeof window === "undefined") return { messages, preset };
     const payload = await runChatPluginTransform("llm.request", {
         messages: messages as unknown as LlmRequestPayload["messages"],
@@ -784,6 +796,7 @@ async function readSseStream(
     providerKind: ChatCompletionStreamResult["providerKind"],
     callbacks?: ChatCompletionStreamCallbacks,
     stripTimestamps = true,
+    onUsage?: (usage: unknown) => void,
 ): Promise<{ content: string; rawResponse: string }> {
     if (!response.body) throw new ChatEngineError("流式响应没有 body。");
     const reader = response.body.getReader();
@@ -801,6 +814,7 @@ async function readSseStream(
     // 容错解析：中转把长 JSON 行切开时做碎片重组，不再静默丢增量（见 sse-json.ts）
     const sseParser = createSseJsonParser();
     const handleParsed = async (parsed: unknown) => {
+        onUsage?.(parsed);
         const parts = parseProviderStreamDelta(providerKind, parsed);
         if (parts.reasoning) {
             await callbacks?.onReasoningDelta?.(parts.reasoning);
@@ -860,15 +874,18 @@ export async function sendLLMStreamRequest(
         skipTimestampStrip?: boolean;
         includeReasoning?: boolean;
         appId?: string;
+    operation?: string;
         translationCharacterId?: string;
         appTags?: string[];
         followUpCount?: number;
         debugSessionId?: string;
         signal?: AbortSignal;
+        
     },
     callbacks?: ChatCompletionStreamCallbacks,
 ): Promise<ChatCompletionStreamResult> {
     const pluginPurpose = options?.appId ?? "chat";
+
     const phoneOwner = pluginPurpose === "chat" ? (options?.debugSessionId ? loadChatSessions().find(x=>x.id===options.debugSessionId&&!x.isGroup)?.contactId : loadCharacters().find(x=>x.name===meta?.characterName)?.id) : undefined;
     if(phoneOwner) messages=[...messages,{role:"system",content:phoneKnowledge(phoneOwner)}];
 
@@ -887,7 +904,7 @@ export async function sendLLMStreamRequest(
     } : undefined;
     const requestMessages = toLlmRequestMessages(worldlineMessages);
     const request = buildProviderRequest(config, effectivePreset, requestMessages, { stream: true });
-    publishDebugPromptSnapshot({ request, config, preset: effectivePreset, meta, options, requestKind: "completion" });
+    const tokenSnapshot = publishDebugPromptSnapshot({ request, config, preset: effectivePreset, meta, options, requestKind: "completion", actualRequest: true });
     const llmAbort = new AbortController();
     const llmTimeout = setTimeout(() => llmAbort.abort(), 500_000);
     const detachExternalAbort = attachExternalAbort(llmAbort, options?.signal);
@@ -909,7 +926,9 @@ export async function sendLLMStreamRequest(
                 await (pluginCallbacks ?? callbacks)?.onReasoningDelta?.(text);
             },
         };
-        const { content: streamedContent, rawResponse } = await readSseStream(response, request.providerKind, streamLogCallbacks, !options?.skipTimestampStrip);
+        let streamUsage: DebugTokenUsage = {};
+        const { content: streamedContent, rawResponse } = await readSseStream(response, request.providerKind, streamLogCallbacks, !options?.skipTimestampStrip, value => { streamUsage = mergeDebugStreamUsage(streamUsage, value); });
+        finishDebugTokenRound(tokenSnapshot.id, streamUsage, streamedContent + streamedReasoning);
         if (!streamedContent.trim()) {
             throw new ChatEngineError("流式响应没有解析到文本增量。");
         }
@@ -947,6 +966,7 @@ export async function sendLLMStreamRequest(
         }
         return { content: rawOutput, rawResponse, providerKind: request.providerKind };
     } catch (error: unknown) {
+        failDebugTokenRound(tokenSnapshot.id, options?.signal?.aborted);
         if (error instanceof DOMException && (error as DOMException).name === "AbortError") {
             if (options?.signal?.aborted) throw error;
             throw new ChatEngineError("AI 流式回复超时（500秒），请重试。");
@@ -980,14 +1000,17 @@ export async function sendLLMRequest(
         /** Optional metadata for structured-output diagnostics; no raw content is exposed. */
         onResponseMeta?: (meta: { finishReason?: string; blockReason?: string; refusal?: boolean }) => void;
         appId?: string;
+    operation?: string;
         translationCharacterId?: string;
         appTags?: string[];
         followUpCount?: number;
         debugSessionId?: string;
         signal?: AbortSignal;
+        
     },
 ): Promise<string> {
     const pluginPurpose = options?.appId ?? "chat";
+
     const phoneOwner = pluginPurpose === "chat" ? (options?.debugSessionId ? loadChatSessions().find(x=>x.id===options.debugSessionId&&!x.isGroup)?.contactId : loadCharacters().find(x=>x.name===meta?.characterName)?.id) : undefined;
     if(phoneOwner) messages=[...messages,{role:"system",content:phoneKnowledge(phoneOwner)}];
 
@@ -997,7 +1020,7 @@ export async function sendLLMRequest(
     const worldlineMessages = worldlineContext ? [{ role: "system" as const, content: worldlineContext }, ...afterPlugins.messages] : afterPlugins.messages;
     const requestMessages = toLlmRequestMessages(worldlineMessages);
     const request = buildProviderRequest(config, effectivePreset, requestMessages);
-    publishDebugPromptSnapshot({ request, config, preset: effectivePreset, meta, options, requestKind: "completion" });
+    const tokenSnapshot = publishDebugPromptSnapshot({ request, config, preset: effectivePreset, meta, options, requestKind: "completion", actualRequest: true });
     const requestBodyJson = JSON.stringify(request.body);
     const requestBodySize = requestBodyJson.length;
     const requestTokenEstimate = Math.ceil(requestBodySize / 3);
@@ -1050,6 +1073,7 @@ export async function sendLLMRequest(
             throw new ChatEngineError("API 返回格式不正确：无法解析 JSON");
         }
         const parsed = parseProviderResponse(request.providerKind, data);
+        finishDebugTokenRound(tokenSnapshot.id, parsed.usage, (parsed.content || "") + (parsed.reasoning || "") + (parsed.toolCalls.length ? JSON.stringify(parsed.toolCalls) : ""));
         if (options?.onResponseMeta) {
             const detail = emptyResponseDetails(parsed.raw);
             const response = data && typeof data === "object" ? data as Record<string, unknown> : {};
@@ -1128,6 +1152,7 @@ export async function sendLLMRequest(
             protectedText => applyOutputRegex(protectedText, regexes, { macroEngine, activeTags }),
         );
     } catch (error: unknown) {
+        failDebugTokenRound(tokenSnapshot.id, options?.signal?.aborted);
         if (error instanceof DOMException && (error as DOMException).name === "AbortError") {
             recordErrorDiagnostic({operation:diagnosticOperation,error:"AI 回复超时（500秒）"});
             throw new ChatEngineError("AI 回复超时（500秒），请重试。");
@@ -1217,6 +1242,7 @@ export async function sendLLMToolStreamRequest(
     meta?: { characterName?: string; userName?: string },
     options?: {
         appId?: string;
+    operation?: string;
         appTags?: string[];
         followUpCount?: number;
         debugSessionId?: string;
@@ -1228,6 +1254,7 @@ export async function sendLLMToolStreamRequest(
 ): Promise<LLMToolRequestResult> {
     void regexes;
     const pluginPurpose = options?.appId ?? "chat";
+
     const phoneOwner = pluginPurpose === "chat" ? (options?.debugSessionId ? loadChatSessions().find(x=>x.id===options.debugSessionId&&!x.isGroup)?.contactId : loadCharacters().find(x=>x.name===meta?.characterName)?.id) : undefined;
     if(phoneOwner)messages=[...messages,{role:"system",content:phoneKnowledge(phoneOwner)}];
     if(phoneOwner&&callbacks?.onDelta){const emit=callbacks.onDelta;callbacks={...callbacks,onDelta:phoneTextStream(emit)};}
@@ -1237,7 +1264,7 @@ export async function sendLLMToolStreamRequest(
     const worldlineContext = ("skipWorldline" in (options||{}) && (options as {skipWorldline?:boolean})?.skipWorldline) ? "" : worldlineContextForApp(pluginPurpose, { beforeTimestamp: (options as {beforeTimestamp?: string})?.beforeTimestamp, publicEvents: true, focusText: afterPlugins.messages.map(m => typeof m.content === "string" ? m.content : "").join("\n").slice(-3000) });
     const worldlineMessages = worldlineContext ? [{ role: "system" as const, content: worldlineContext }, ...afterPlugins.messages] : afterPlugins.messages;
     const request = buildProviderRequest(config, effectivePreset, worldlineMessages, { tools, stream: true, maxTokens: options?.maxTokens });
-    publishDebugPromptSnapshot({ request, config, preset: effectivePreset, meta, options, requestKind: "native-tools-stream", tools });
+    const tokenSnapshot = publishDebugPromptSnapshot({ request, config, preset: effectivePreset, meta, options, requestKind: "native-tools-stream", tools, actualRequest: true });
     const llmAbort = new AbortController();
     const llmTimeout = setTimeout(() => llmAbort.abort(), 500_000);
     const detachExternalAbort = attachExternalAbort(llmAbort, options?.signal);
@@ -1247,6 +1274,7 @@ export async function sendLLMToolStreamRequest(
     const contentStripper = createStreamingTimestampStripper();
     const toolDrafts = new Map<number, StreamToolCallDraft>();
     const firedToolCallStarts = new Set<number>();
+    let streamUsage: DebugTokenUsage = {};
 
     try {
         const response = await fetchLlmPayload(request, { signal: llmAbort.signal });
@@ -1264,6 +1292,7 @@ export async function sendLLMToolStreamRequest(
         // 不再因单行 JSON Parse error 杀掉整条流（写 APP 大参数时高发）
         const sseParser = createSseJsonParser();
         const handleParsedDelta = async (data: unknown) => {
+            streamUsage = mergeDebugStreamUsage(streamUsage, data);
             {
                     const delta = parseProviderStreamDelta(request.providerKind, data);
                     if (delta.reasoning) {
@@ -1334,6 +1363,7 @@ export async function sendLLMToolStreamRequest(
             content: typeof m.content === "string" ? m.content : "[vision: 含图片的多模态消息]",
         }));
         const { calls: toolCalls, truncatedNames } = finalizeStreamToolCalls(toolDrafts);
+        finishDebugTokenRound(tokenSnapshot.id, streamUsage, content + reasoning + (toolCalls.length ? JSON.stringify(toolCalls) : ""));
         const logEntryRaw = JSON.stringify({ content, reasoning, toolCalls, raw: rawResponse });
         pushApiLog({
             characterName: meta?.characterName,
@@ -1358,6 +1388,7 @@ export async function sendLLMToolStreamRequest(
             providerKind: request.providerKind,
         };
     } catch (error: unknown) {
+        failDebugTokenRound(tokenSnapshot.id, options?.signal?.aborted);
         if (error instanceof DOMException && error.name === "AbortError") {
             if (options?.signal?.aborted) throw error;
             throw new ChatEngineError("AI 原生动作流式回复超时（500秒），请重试。");
@@ -1384,6 +1415,7 @@ export async function sendLLMToolRequest(
         beforeTimestamp?: string;
         includeReasoning?: boolean;
         appId?: string;
+    operation?: string;
         appTags?: string[];
         followUpCount?: number;
         debugSessionId?: string;
@@ -1391,6 +1423,7 @@ export async function sendLLMToolRequest(
     },
 ): Promise<LLMToolRequestResult> {
     const pluginPurpose = options?.appId ?? "chat";
+
     const phoneOwner = pluginPurpose === "chat" ? (options?.debugSessionId ? loadChatSessions().find(x=>x.id===options.debugSessionId&&!x.isGroup)?.contactId : loadCharacters().find(x=>x.name===meta?.characterName)?.id) : undefined;
     if(phoneOwner)messages=[...messages,{role:"system",content:phoneKnowledge(phoneOwner)}];
 
@@ -1399,7 +1432,7 @@ export async function sendLLMToolRequest(
     const worldlineContext = ("skipWorldline" in (options||{}) && (options as {skipWorldline?:boolean})?.skipWorldline) ? "" : worldlineContextForApp(pluginPurpose, { beforeTimestamp: (options as {beforeTimestamp?: string})?.beforeTimestamp, publicEvents: true, focusText: afterPlugins.messages.map(m => typeof m.content === "string" ? m.content : "").join("\n").slice(-3000) });
     const worldlineMessages = worldlineContext ? [{ role: "system" as const, content: worldlineContext }, ...afterPlugins.messages] : afterPlugins.messages;
     const request = buildProviderRequest(config, effectivePreset, worldlineMessages, { tools });
-    publishDebugPromptSnapshot({ request, config, preset: effectivePreset, meta, options, requestKind: "native-tools", tools });
+    const tokenSnapshot = publishDebugPromptSnapshot({ request, config, preset: effectivePreset, meta, options, requestKind: "native-tools", tools, actualRequest: true });
     const llmAbort = new AbortController();
     const llmTimeout = setTimeout(() => llmAbort.abort(), 500_000);
     const detachExternalAbort = attachExternalAbort(llmAbort, options?.signal);
@@ -1414,6 +1447,7 @@ export async function sendLLMToolRequest(
 
         const data = await response.json();
         const parsed = parseProviderResponse(request.providerKind, data);
+        finishDebugTokenRound(tokenSnapshot.id, parsed.usage, (parsed.content || "") + (parsed.reasoning || "") + (parsed.toolCalls.length ? JSON.stringify(parsed.toolCalls) : ""));
         let rawOutput = parsed.content || "";
         if (options?.includeReasoning && parsed.reasoning) {
             rawOutput = `<think>\n${parsed.reasoning}\n</think>\n\n${rawOutput}`;
@@ -1476,6 +1510,7 @@ export async function sendLLMToolRequest(
             usage: parsed.usage,
         };
     } catch (error: unknown) {
+        failDebugTokenRound(tokenSnapshot.id, options?.signal?.aborted);
         if (error instanceof DOMException && error.name === "AbortError") {
             if (options?.signal?.aborted) throw error;
             throw new ChatEngineError("AI 原生动作回复超时（500秒），请重试。");
@@ -2061,6 +2096,7 @@ export async function buildChatPromptMessages(
         : "";
 
     const llmMessages = assemblePromptPayload({
+        
         character,
         history: promptHistory,
         preset,
@@ -2148,6 +2184,9 @@ export async function buildChatPromptMessages(
     if(resolvedAppId==='chat'&&!session.isGroup){
         const lastUser=historyForPrompt.filter(m=>m.role==='user').at(-1)?.content||'';
         { // Reuse only actual recent browsing; never discover new posts on each chat turn.
+            const {localYtbVideoContext}=await import('./ytb-video-context');
+            const videoContext=localYtbVideoContext(character.id,lastUser);
+            if(videoContext)llmMessages.push({role:'system',content:videoContext});
             const {cityRecallForChat}=await import('./icity-store');
             const recall=cityRecallForChat(character.id,lastUser);
             if(recall)llmMessages.push({role:'system',content:recall});
@@ -2745,6 +2784,7 @@ async function registerShortcutContinuation(
         userName?: string;
         regexes: RegexConfig[];
         appId?: string;
+    operation?: string;
         appTags?: string[];
     },
 ): Promise<boolean> {
@@ -3167,18 +3207,7 @@ async function generateChatCompletionCore(
         }
     }
 
-    // Phone counts only the finalized native call, never accept/opening/transcript previews.
-    // Chat retains its existing counter behavior.
-    if ((options?.appId ?? "chat") !== "phone") (async () => {
-        try {
-            incrementEventCounter(character.id); // user message
-            incrementEventCounter(character.id); // AI reply
-            await maybeRunSummarization(character.id, character.name);
-        } catch (err) {
-            console.warn("[ChatEngine] Memory counter/summarization failed:", err);
-        }
-    })();
-
+    // Memory counts are acknowledged after committed new messages, not model attempts.
     return { parts };
 }
 
@@ -3344,3 +3373,7 @@ export async function previewPromptRequestSnapshot(
         requestKind: "completion",
     });
 }
+
+
+
+

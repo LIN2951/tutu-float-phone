@@ -4,6 +4,15 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const checks=[
+  "check-ytb-card-events.cjs",
+  "check-ytb-shared.cjs",
+  "check-ytb-engagement.cjs",
+  "check-youtube-runtime.cjs",
+  "check-memory-bounded.cjs",
+  "check-live-memory-sync.cjs",
+  "check-chat-memory-commit.cjs",
+  "check-contact-introduction.cjs",
+  "check-minimax-voices.cjs",
   "check-1102-followup.cjs",
   "check-1102-persistence.cjs",
   "check-android-runtime.cjs",

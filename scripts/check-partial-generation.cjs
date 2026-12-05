@@ -10,10 +10,12 @@ const mocks={
  './chat-engine':{sendLLMRequest:async()=>{calls++;return JSON.stringify(response)},buildChatPromptMessages:async()=>({config:{},preset:null,llmMessages:[],regexes:[],character:{name:'C'}})},
  './chat-storage':{createOrGetSession:()=>({id:'session'}),loadChatMessages:()=>[]},
  './character-storage':{loadCharacters:()=>[]},'./character-world-storage':{loadCharacterWorldGroups:()=>[]},
+ './native-online-voice':{nativeOnlineVoice:()=>''},
  './content-prompt-settings':{contentPrompt:()=>''},'./content-quantity':{contentQuantity:()=>({min:3,max:5}),quantityPrompt:()=> '3至5'},
  './content-language':{assertContentLanguage:texts=>{if(texts.some(t=>t==='bad-language'))throw Error('language')},contentLanguageRule:()=>''},
  './novel-storage':{novelId:()=>String(++uid),novelCommunityLanguage:()=>({mode:'any'})},'./novel-styles':{NOVEL_STYLES:[]},
  './llm-prompt-assembler':{isWorldBookEntryActivated:()=>true},'./question-box-storage':{newBoxId:()=>String(++uid),loadBoxState:()=>({socialSourcesByCharacter:{}})},
+ './ytb-engine':{generateYtb:async()=>{calls++;return response}},'./ytb-history':{newYtbFan:()=>({id:String(++uid)}),fanSum:rows=>rows.reduce((n,r)=>n+r.amount,0),validateYtbHistory:noop},
  './bilingual-text':{splitBilingualText:t=>t.includes(' | ')?{original:t.split(' | ')[0],translated:t.split(' | ')[1]}:null},
 };
 const cache={};
@@ -41,6 +43,7 @@ async function main(){
  const novel=load('novel-engine');response={posts:[{text:'有效帖文',comments:[{text:'一条回复'},null]},null,{text:'bad-language'}]};n=calls;r=await novel.generateNovelPosts('zone',{people:[]},{books:[],posts:[]},7);assert.equal(calls-n,1);assert.equal(r.length,1);assert.equal(r[0].comments.length,1);assert.equal(report(r).invalid,2);
  const box=load('question-box-engine');const session={ownerId:'user',questions:[],maxQuestions:7,participantIds:[]};response={questions:[{text:'中文问题'},null,{text:'English'},...Array.from({length:8},()=>({text:'另一道问题'}))]};n=calls;r=await box.generateBoxQuestions(session,7);assert.equal(calls-n,1);assert.equal(r.length,9);assert.equal(report(r).returned,11);assert.equal(report(r).invalid,2);
  response={questions:[{text:'English'}]};r=await box.generateBoxQuestions(session,7);assert.equal(r.length,0);assert.equal(report(r).invalid,1);
+ const fans=load('ytb-history-engine');response={views:10,subscribers:2,sc:0,business:0};const history=await fans.generateYtbHistory({}, {fans:[]},{views:'',subscribers:'',sc:'',business:''},'');assert.equal(history.views,10);const one={id:'old',name:'Old',handle:'@old',amount:4};response={fans:[null,{id:'extra',name:'Other',amount:1},{id:'old',name:'Updated',amount:4}]};n=calls;r=await fans.generateYtbFans({members:[]},{fans:[one],sc:4,includeUser:false,currency:'USD'},{channels:[]},'user',one);assert.equal(calls-n,1);assert.equal(r.fans.length,1);assert.equal(r.fans[0].name,'Updated');assert.equal(report(r).invalid,1);assert.equal(report(r).ignored,1);assert.equal(r.sc,4);
  // Parser-only export tests actual calendar implementation without running model APIs.
  const request={characterIds:['a','b'],fromDate:'2026-12-01',toDate:'2026-12-05',mode:'separate',sharedPairs:[],existingMode:'replan'};
  // Date and schedule normalizers are dependencies of the real parser.
@@ -52,6 +55,6 @@ async function main(){
  assert.throws(()=>cal2.testParse(JSON.stringify({characters:[{characterId:'a',items:[null]}]}),request,[]));
  settings.resolveBinding=()=>({apiConfigId:'api',translationApiConfigId:'api'});response={texts:['only-one']};const translation=load('content-translation');n=calls;const original='First | 第一条\nSecond | 第二条';r=await translation.translateGeneratedContent(original,'chat');assert.equal(r,original);assert.equal(calls-n,1);
  const values=batch.withBatchReport([1,2],{requested:7,returned:6,invalid:0,kept:6});assert.equal(JSON.stringify(values),'[1,2]');assert.match(batch.formatBatchReport(report(values)),/返回 6 条，其中 0 条不合格，保留 6 条/);
- console.log('PASS: partial, excess, all-invalid, favorite indexes, short comments, language isolation, mixed questions, calendar preservation, translation fallback; no extra API calls.');
+ console.log('PASS: partial, excess, all-invalid, favorite indexes, short comments, language isolation, mixed questions, single fan scope, calendar preservation, translation fallback; no extra API calls.');
 }
 main().catch(e=>{console.error(e);process.exitCode=1});

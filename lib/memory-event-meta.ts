@@ -2,7 +2,7 @@ import type { MemoryEntry } from "./memory-types";
 import { kvGet, kvSet, registerKvMigration } from "./kv-db";
 const KEY = "ai_phone_revoked_memory_sources_v1";
 registerKvMigration(KEY);
-export type SummarySegment = { sourceKeys: string[]; content: string; occurredFrom?: string; occurredTo?: string };
+export type SummarySegment = { sourceKeys: string[]; content: string; entryKeys?: string[]; rawCoverage?: Record<string,string>; occurredFrom?: string; occurredTo?: string };
 export function memoryDateLabel(entry: MemoryEntry): string {
     const start = String(entry.metadata?.occurredFrom || "");
     const end = String(entry.metadata?.occurredTo || "");
@@ -42,7 +42,7 @@ export function projectMemoryEntry(entry: MemoryEntry): MemoryEntry | null {
 }
 export function memoryHasRevocableSources(entry: MemoryEntry): boolean {
     const segments = entry.metadata?.summarySegments as SummarySegment[] | undefined;
-    return Boolean(segments?.some(s => s.sourceKeys.some(k => /^(xhs:|twitter:|phone:|interview:|wvs:|diary:)/.test(k))));
+    return Boolean(segments?.some(s => s.sourceKeys.some(k => /^(xhs:|twitter:|phone:|interview:|wvs:|ytb:|diary:)/.test(k))));
 }
 
 export function memoryOccurredDay(timestamp: string): string {

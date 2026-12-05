@@ -108,6 +108,7 @@ async function resolveReadingInput(
     const readingConfig = loadReadingInteractionConfig();
 
     const input: AssemblerInput = {
+        
         character,
         history: truncatedHistory,
         preset,

@@ -225,7 +225,7 @@ export async function generateStoryCompletion(
 
   const rawOutput = await sendLLMRequest(apiConfig, preset, llmMessages, regexes, {
     characterName: character.name,
-  }, { skipOutputRegex: true, includeReasoning: true, appId: "story", appTags: ["story"], signal: options?.signal });
+  }, { operation: "generateStoryCompletion", skipOutputRegex: true, includeReasoning: true, appId: "story", appTags: ["story"], signal: options?.signal });
 
   const parsed = parseStoryResponse(rawOutput, regexes, {
     summaryTag,
@@ -292,6 +292,7 @@ async function buildStoryPromptMessages(
   const now = new Date();
 
   const messages = assemblePromptPayload({
+    
     character,
     history: truncatedHistory,
     preset,
@@ -387,3 +388,4 @@ export function rebuildStorySessionRenderCache(characterId: string, sessionId: s
   replaceStoryMessages(sessionId, rebuilt);
   return rebuilt;
 }
+

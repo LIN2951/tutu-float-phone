@@ -1,4 +1,5 @@
 "use client";
+import {LiveMemoryDialog,LiveMemoryDeleteDialog} from "@/components/memory/live-memory-dialog";
 import { isSupportingCharacter } from "@/lib/character-types";
 import {TextImage} from '@/components/media/text-image';
 
@@ -17,7 +18,8 @@ import { Toggle } from "@/components/ui/form";
 import { syncLiveWorldEvent, summarizeWeverseLive } from "@/lib/live-world-sync";
 import { LIVE_CHINESE_PROXY_RULE } from "@/lib/live-chinese-proxy";
 import { shareWeverseReplayToChat } from "@/lib/weverse-replay-share";
-import { recordWeverseReplaySummary } from "@/lib/weverse-memory";
+import { recordWeverseReplaySummary,cachedWeverseReplaySummary } from "@/lib/weverse-memory";
+import {memoryRawVersion} from "@/lib/memory-classification";
 import { initialWvsViewers, nextWvsViewers } from "@/lib/weverse-live-metrics";
 import { unlockedScheduleContent } from "@/lib/schedule-public-content";
 import { useGenerationFeedback } from "@/components/generation-feedback";
@@ -415,6 +417,8 @@ export function WeverseApp({ visible=true, onClose, onNotice: externalNotice }: 
 
   const [composerOpen, setComposerOpen] = useState(false);
   const [shareLive,setShareLive]=useState<WeverseLive|null>(null);
+  const [memoryLive,setMemoryLive]=useState<WeverseLive|null>(null);
+  const [deleteReplay,setDeleteReplay]=useState<WeverseLive|null>(null);
   const [sharingReplay,setSharingReplay]=useState(false);
   const [userActions,setUserActions]=useState<string|null>(null);
   const [userLiveDraft, setUserLiveDraft] = useState<{ communityId: string; title: string; theme: string; guestIds?: string[] } | null>(null);
@@ -616,7 +620,7 @@ export function WeverseApp({ visible=true, onClose, onNotice: externalNotice }: 
     if (settingsOpen) { setSettingsOpen(false); return; }
     if (drawerOpen) { setDrawerOpen(false); return; }
     if(memberEditor){setMemberEditor(null);return;}
-    if(liveActions){setLiveActions(null);return;}if(shareLive){setShareLive(null);return;}if(userActions){setUserActions(null);return;}if(userLiveDraft){setUserLiveDraft(null);return;}if(communityEditor){setCommunityEditor(null);return;}if(composerOpen){setComposerOpen(false);return;}
+    if(memoryLive){setMemoryLive(null);return;}if(deleteReplay){setDeleteReplay(null);return;}if(liveActions){setLiveActions(null);return;}if(shareLive){setShareLive(null);return;}if(userActions){setUserActions(null);return;}if(userLiveDraft){setUserLiveDraft(null);return;}if(communityEditor){setCommunityEditor(null);return;}if(composerOpen){setComposerOpen(false);return;}
     if (notificationsOpen) { setNotificationsOpen(false); return; }
     if (routeStack.length > 1) setRouteStack(previous => previous.slice(0, -1).filter(routeExists));
     else onClose();
@@ -898,7 +902,7 @@ export function WeverseApp({ visible=true, onClose, onNotice: externalNotice }: 
     onNotice?.("日程已删除");
   };
 
-
+  
 
   const scheduleLiveSegments = (
     defaultCharacterId: string,
@@ -1212,9 +1216,7 @@ ${error instanceof Error ? error.message : "请重试"}`);
 
   const removeLiveReplay = (live: WeverseLive) => {
     if (live.status !== "ended") return;
-    if (!window.confirm(`删除回放「${live.title}」？删除后会从成员 Live 和 Community 的 Live·Media 中一起移除。`)) return;
-    setState(deleteWeverseLive(live.id));
-    onNotice?.("直播回放已删除");
+    setDeleteReplay(live);
   };
 
   const applyReplayCoverFile = async (file?: File) => {
@@ -2150,7 +2152,7 @@ ${error instanceof Error ? error.message : "请重试"}`);
         <button type="button" onClick={() => { setEditingReplayCoverId(live.id); window.setTimeout(() => replayCoverInputRef.current?.click(), 0); }}><ImagePlus size={14} /> 更换封面</button>
         <button type="button" onClick={() => setShareLive(live)}>分享</button><button type="button" className={styles.liveReplayDelete} onClick={() => removeLiveReplay(live)}><Trash2 size={14} /> 删除回放</button>
         <div className={styles.liveReplaySyncActions}>
-        <button type="button" disabled={Boolean(syncingReplayId)} onClick={() => void syncReplay(live, false)}>同步记忆</button>
+        <button type="button" disabled={Boolean(syncingReplayId)} onClick={() => setMemoryLive(live)}>记忆摘要</button>
         <button type="button" disabled={Boolean(syncingReplayId)} onClick={() => void syncReplay(live, true)}>同步到公开世界线</button>
         </div>
       </div> : null}
@@ -2633,7 +2635,9 @@ ${error instanceof Error ? error.message : "请重试"}`);
         </button>
       </nav> : null}
 
-      {shareLive && <div className={styles.sheetMask} onClick={()=>!sharingReplay && setShareLive(null)}><section className={`${styles.sheet} ${styles.actionSheet}`} onClick={e=>e.stopPropagation()}><div className={styles.sheetTitle}><h2>分享回放给谁看</h2><button disabled={sharingReplay} type="button" onClick={()=>setShareLive(null)}><X size={20}/></button></div><p className={styles.editorHint}>生成观看摘要并分享到 Chat，不自动触发回复。</p>{characters.map(c=><button type="button" key={c.id} disabled={sharingReplay} onClick={async()=>{const live=shareLive;setSharingReplay(true);try{const api=resolveAuxiliaryApiConfig("memorySummaryApiConfigId");if(!api)throw new Error("请先配置记忆总结 API");const chunks:string[]=[];const source=live.segments.filter(x=>x.createdAt<=(live.endedAt||Date.now())).map(x=>`${x.kind}: ${x.original}`).join("\n");for(let i=0;i<source.length;i+=12000){const out=await simpleLLMCall(api,[{role:"user",content:`将以下直播实际内容概括为第三人称中文观看摘要，保留主播发言、动作和重要事实，省略重复闲聊，约300字。只输出摘要，不替观看者发言，不编造情绪。\n${source.slice(i,i+12000)}`}]);if(!out.content?.trim()||out.wasTruncated)throw new Error("摘要生成失败，请重试");chunks.push(out.content.trim());}if(!chunks.length)throw new Error("这场直播还没有可总结的正文");if(!loadWeverseState().lives.some(x=>x.id===live.id))throw new Error("回放已删除");recordWeverseReplaySummary(c.id,live.id,live.title,chunks.join("\n"));shareWeverseReplayToChat(live,c.id,chunks.join("\n"));onNotice?.(`已分享到 ${c.name} 的 Chat`);setShareLive(null);}catch(e){onNotice?.(e instanceof Error?e.message:String(e));}finally{setSharingReplay(false);}}}>{sharingReplay?"正在生成摘要…":c.name}</button>)}</section></div>}
+      {memoryLive&&<LiveMemoryDialog platform="weverse" id={memoryLive.id} title={memoryLive.title} onClose={()=>setMemoryLive(null)}/>}
+      {deleteReplay&&<LiveMemoryDeleteDialog title={deleteReplay.title} onClose={()=>setDeleteReplay(null)} onConfirm={()=>{setState(deleteWeverseLive(deleteReplay.id));setDeleteReplay(null);onNotice?.("直播回放已删除");}}/>}
+      {shareLive && <div className={styles.sheetMask} onClick={()=>!sharingReplay && setShareLive(null)}><section className={`${styles.sheet} ${styles.actionSheet}`} onClick={e=>e.stopPropagation()}><div className={styles.sheetTitle}><h2>分享回放给谁看</h2><button disabled={sharingReplay} type="button" onClick={()=>setShareLive(null)}><X size={20}/></button></div><p className={styles.editorHint}>生成观看摘要并分享到 Chat，不自动触发回复。</p>{characters.map(c=><button type="button" key={c.id} disabled={sharingReplay} onClick={async()=>{const live=shareLive;setSharingReplay(true);try{const material=(row:WeverseLive)=>row.segments.filter(x=>x.createdAt<=(row.endedAt||Date.now())&&x.kind!=="system").map(x=>`${x.characterId||""} ${x.kind}: ${x.original}`).join("\n");const source=material(live),fingerprint=memoryRawVersion(source);let summary=cachedWeverseReplaySummary(c.id,live.id,fingerprint);if(!summary){const api=resolveAuxiliaryApiConfig("memorySummaryApiConfigId");if(!api)throw new Error("请先配置记忆总结 API");const chunks:string[]=[];for(let i=0;i<source.length;i+=12000){const out=await simpleLLMCall(api,[{role:"user",content:`将以下直播实际内容概括为第三人称中文观看摘要，保留主播发言、动作和重要事实，省略重复闲聊，约300字。只输出摘要，不替观看者发言，不编造情绪。\n${source.slice(i,i+12000)}`}]);if(!out.content?.trim()||out.wasTruncated)throw new Error("摘要生成失败，请重试");chunks.push(out.content.trim());}if(!chunks.length)throw new Error("这场直播还没有可总结的正文");summary=chunks.join("\n");}const latest=loadWeverseState().lives.find(x=>x.id===live.id);if(!latest||memoryRawVersion(material(latest))!==fingerprint)throw new Error("回放已删除或变化，请重试");recordWeverseReplaySummary(c.id,live.id,live.title,summary,fingerprint);shareWeverseReplayToChat(latest,c.id,summary);onNotice?.(`已分享到 ${c.name} 的 Chat`);setShareLive(null);}catch(e){onNotice?.(e instanceof Error?e.message:String(e));}finally{setSharingReplay(false);}}}>{sharingReplay?"正在生成摘要…":c.name}</button>)}</section></div>}
       {userActions && <div className={styles.sheetMask} onClick={()=>setUserActions(null)}><section className={`${styles.sheet} ${styles.actionSheet} wvs-create-popover`} onClick={e=>e.stopPropagation()}><div className={styles.sheetTitle}><h2>发布</h2><button type="button" onClick={()=>setUserActions(null)}><X size={20}/></button></div><button type="button" onClick={()=>{openComposer("artist",userActions);setUserActions(null);}}>艺人动态</button><button type="button" onClick={()=>{setUserLiveDraft({communityId:userActions,title:"",theme:""});setUserActions(null);}}>艺人 Live</button></section></div>}
       {userLiveDraft && (() => {
         const community = communityMap.get(userLiveDraft.communityId);

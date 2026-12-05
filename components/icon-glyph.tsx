@@ -48,6 +48,7 @@ const MDI_PATHS: Record<IconId, string> = {
   chat: mdiMessageProcessing,
   photos: mdiFlower,
   weverse: mdiAccountGroup,
+  ytb: "M21.7 7.2a2.8 2.8 0 0 0-2-2C18 4.8 12 4.8 12 4.8s-6 0-7.7.4a2.8 2.8 0 0 0-2 2A29.8 29.8 0 0 0 2 12a29.8 29.8 0 0 0 .3 4.8 2.8 2.8 0 0 0 2 2c1.7.4 7.7.4 7.7.4s6 0 7.7-.4a2.8 2.8 0 0 0 2-2A29.8 29.8 0 0 0 22 12a29.8 29.8 0 0 0-.3-4.8ZM10 15.6V8.4l6.2 3.6L10 15.6Z",
   lysn: mdiMessageProcessing,
   sms: mdiMessageProcessing,
   phone: mdiPhone,
@@ -128,3 +129,4 @@ export function CustomAppGlyph({ seed, className }: { seed: string; className?: 
     </svg>
   );
 }
+

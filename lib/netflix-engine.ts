@@ -44,7 +44,7 @@ export async function summonNetflix(watch: NetflixWatch, characterId: string, fr
   ])});
   if (frames.length && built.config.enableImageRecognition !== true) built.llmMessages.push({ role: 'system', content: '本次绑定的模型配置未启用图片识别，画面没有传给你；只能根据附上的文字和字幕回应，不得声称看见画面。' });
   onFramesPrepared?.(images.length);
-  const raw = await sendLLMRequest(built.config, built.preset, built.llmMessages, built.regexes, { characterName: character.name, userName: built.userIdentity?.name }, { appId: 'netflix', appTags: ['netflix','chat'], debugSessionId: session.id, signal });
+  const raw = await sendLLMRequest(built.config, built.preset, built.llmMessages, built.regexes, { characterName: character.name, userName: built.userIdentity?.name }, { operation: "summonNetflix", appId: 'netflix', appTags: ['netflix','chat'], debugSessionId: session.id, signal });
   if (signal.aborted) throw new DOMException('已取消', 'AbortError');
   const responseRoundId=crypto.randomUUID(),at=Date.now();
   return parseNetflixReplies(raw,characterId,[characterId]).map(reply=>({ id:crypto.randomUUID(),responseRoundId,role:'assistant',characterId,name:character.name,original:reply.original,translated:reply.translated,at,position:watch.position,episodeId:watch.episodeId,episodeTitle:watch.episodeTitle,knownBy:[...watch.participants] }));
@@ -62,7 +62,7 @@ export async function summarizeNetflixWatch(watchId: string, characterId: string
   const template = loadNetflix().settings.summaryPrompt?.trim() || DEFAULT_NETFLIX_SUMMARY_PROMPT;
   const values: Record<string, string> = {char:name,title:watch.title,episode:watch.episodeTitle,dialogue:text};
   const prompt = template.replace(/\{\{(char|title|episode|dialogue)\}\}/g, (_, key:string) => values[key]) + (template.includes('{{dialogue}}') ? '' : '\n观影对话：\n' + text);
-  const result = await simpleLLMCall(api, [{ role: 'user', content: prompt }], { temperature: .3, signal, label: `Netflix观影总结·${name}` });
+  const result = await simpleLLMCall(api, [{ role: 'user', content: prompt }], {appId:"netflix", temperature: .3, signal, label: `Netflix观影总结·${name}` });
   if (signal?.aborted) throw new DOMException('已取消', 'AbortError');
   if (result.error || result.wasTruncated || !result.content?.trim()) throw Error(result.error || '总结为空或被截断，未覆盖原内容');
   if (!loadNetflix().watches.some(w => w.id === watchId)) throw Error('观影记录已删除，本次总结未保存');
@@ -84,3 +84,4 @@ export async function summonNetflixRoom(watch:NetflixWatch,frames:NetflixFrame[]
  const responseRoundId=crypto.randomUUID(),at=Date.now();
  return parseNetflixReplies(result.text,undefined,ids).map(r=>({id:crypto.randomUUID(),responseRoundId,role:'assistant',characterId:r.characterId!,name:participants.find(c=>c.id===r.characterId)!.name,original:r.original,translated:r.translated,at,position:watch.position,episodeId:watch.episodeId,episodeTitle:watch.episodeTitle,knownBy:[...ids]}));
 }
+

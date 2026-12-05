@@ -270,13 +270,13 @@ export type ContentAppId =
     | "netflix" | "novel" | "chat" | "diary" | "music" | "reading"
     | "cocreate" | "story" | "game" | "xiaohongshu" | "dwelling"
     | "checkphone" | "shopping" | "calendar" | "interview_magazine"
-    | "moments" | "worldline" | "phone" | "group_chat" | "vn" | "adventure" | "weverse" | "lysn" | "sms" | "twitter" | "theqoo";
+    | "moments" | "worldline" | "phone" | "group_chat" | "vn" | "adventure" | "weverse" | "ytb" | "lysn" | "sms" | "twitter" | "theqoo";
 
 export const CONTENT_APP_IDS: ContentAppId[] = [
     "netflix", "novel", "chat", "diary", "music", "reading",
     "story", "game", "xiaohongshu", "dwelling",
     "checkphone", "shopping", "calendar", "interview_magazine",
-    "moments", "group_chat", "adventure", "weverse", "lysn", "sms", "twitter", "theqoo"
+    "moments", "group_chat", "adventure", "weverse", "ytb", "lysn", "sms", "twitter", "theqoo"
 ];
 
 export const CONTENT_APP_LABELS: Record<ContentAppId, string> = {
@@ -302,6 +302,7 @@ export const CONTENT_APP_LABELS: Record<ContentAppId, string> = {
     vn: "漫卷",
     adventure: "冒险",
     weverse: "Weverse",
+    ytb: "Youtube",
     lysn: "Lysn",
     sms: "短信",
     twitter: "X",

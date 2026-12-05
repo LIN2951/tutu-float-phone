@@ -7,7 +7,10 @@ type ActorRecall = {id:string; entries: readonly MemoryEntry[]};
 type Coverage = {auto: Map<string, Set<string>>; manual: Map<string, Set<string>>};
 function coverage(entries: readonly MemoryEntry[]): Coverage {
     const result: Coverage = {auto:new Map(),manual:new Map()};
-    for (const entry of entries) {
+    const completeGroups=new Map<string,{parts:Set<number>;total:number;raw:unknown;entry:MemoryEntry}>();
+    for(const entry of entries){const c=entry.metadata?.splitCoverage as {group:string;part:number;total:number;rawCoverage:unknown}|undefined;if(!c||entry.metadata?.sourceRevoked)continue;const g=completeGroups.get(c.group)||{parts:new Set<number>(),total:c.total,raw:c.rawCoverage,entry};g.parts.add(c.part);completeGroups.set(c.group,g);}
+    const covered:MemoryEntry[]=[...entries,...[...completeGroups.values()].filter(g=>g.parts.size===g.total).map(g=>({...g.entry,metadata:{...g.entry.metadata,rawCoverage:g.raw}}))];
+    for (const entry of covered) {
         if (entry.type !== "long_term" || entry.metadata?.sourceRevoked) continue;
         const rows = entry.metadata?.rawCoverage;
         if (!rows || typeof rows !== "object" || Array.isArray(rows)) continue;

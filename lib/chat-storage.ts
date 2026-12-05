@@ -1,3 +1,6 @@
+import {loadChatNightMode} from "./chat-appearance";
+import {commitChatMemory} from "./chat-memory-commit";
+import { rememberReceivedSticker } from "./custom-sticker-storage";
 import { splitBilingualText } from "./bilingual-text";
 import { autoArchiveEndedCall } from './chat-call-archives';
 import { withoutFaceActionQuote } from './chat-face-to-face';
@@ -337,6 +340,9 @@ export type ChatMessage = {
         twitterPostSnapshot?:import("./twitter-storage").TwitterSnapshot;
         browserVideoSnapshot?:import("./browser-video-share").BrowserVideoSnapshot;
         browserShareOperationId?:string;
+        browserShareFollowupId?:string;
+        ytbVideoId?:string;
+        ytbVideoSnapshot?:import("./ytb-video-storage").VideoSnapshot;
         cityDiarySnapshot?: {id?:string;createdAt?:string;translation?:string;title:string;text:string;handle:string;photos?:string[];photoDescriptions?:string[]};
         snapshotImageUrls?: string[]; // Resolved only on the model-request copy.
         snapshotVisionOmitted?: boolean;
@@ -438,6 +444,7 @@ export type ChatAppSettings = {
     globalUserVoiceConfigId?: string;
     /** 私聊背景默认值；单独会话背景优先 */
     globalChatBackgroundImage?: string;
+    globalChatNightBackgroundImage?: string;
     /** 聊天室 CSS 默认值；单独会话 CSS 优先，主页外观 CSS 优先级最低 */
     globalChatCustomCSS?: string;
     /** 全局私聊的邀请见面卡片输出契约与沙盒渲染。 */
@@ -534,9 +541,10 @@ export function resolveChatUserAvatar(
 }
 
 /** 聊天背景：单独会话 > 全局聊天信息，私聊与群聊通用。 */
-export function resolveChatBackgroundImage(session: Pick<ChatSession, "backgroundImage" | "isGroup"> | null | undefined): string {
+export function resolveChatBackgroundImage(session: Pick<ChatSession, "backgroundImage" | "isGroup"> | null | undefined, night = loadChatNightMode()): string {
     if (session?.backgroundImage) return session.backgroundImage;
-    return loadChatAppSettings().globalChatBackgroundImage || "";
+    const settings = loadChatAppSettings();
+    return (night && settings.globalChatNightBackgroundImage) || settings.globalChatBackgroundImage || "";
 }
 
 /** 会话是否开启线上流式生成（默认关；按会话独立控制，单聊/群聊都生效） */
@@ -1615,9 +1623,15 @@ export function pushChatMessage(msg: Omit<ChatMessage, "id" | "createdAt" | "sta
         }
     }
 
+    if (newMsg.role === "user" && newMsg.mediaType === "sticker" && newMsg.status !== "rejected" && paymentSession) {
+        const recipients = paymentSession.isGroup ? paymentSession.participantIds || [] : [paymentSession.contactId];
+        rememberReceivedSticker(recipients, newMsg.mediaData?.label || newMsg.content, newMsg.mediaData?.stickerUrl);
+    }
+    const memoryPrevious=[..._messagesCache].reverse().find(m=>m.sessionId===newMsg.sessionId&&["user","assistant"].includes(m.role)&&!["failed","sending","rejected"].includes(m.status||"")&&!m.isRetracted);
+    const memoryUser=[..._messagesCache].reverse().find(m=>m.sessionId===newMsg.sessionId&&m.role==="user"&&!m.isRetracted);
     _messagesCache.push(newMsg);
-    dbPutMessage(newMsg);
-    // Automatic archiving is text-only and separate from AI context.
+    dbPutMessage(newMsg,()=>commitChatMemory(newMsg,_sessionsCache.find(s=>s.id===newMsg.sessionId),memoryPrevious,memoryUser?.id));
+    // Automatic call archiving saves a separate text-only snapshot, not a chat or memory event.
     if (newMsg.mediaData?.callEvent === "end" || /(?:挂断了|拒绝了|取消了)(?:群)?(?:语音|视频)通话|(?:语音|视频)通话已结束/.test(newMsg.content)) {
         autoArchiveEndedCall(newMsg, _messagesCache);
     }
@@ -2856,3 +2870,6 @@ export function getLatestCharacterStateValues(
 
     return candidates[0]?.stateValues || [];
 }
+
+
+

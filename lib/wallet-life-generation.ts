@@ -1,3 +1,4 @@
+import {withdrawYtbIncome} from "./ytb-runtime";
 import {sendLLMRequest} from "./chat-engine";
 import {loadCharacters} from "./character-storage";
 import {loadChatMessages,loadChatSessions,getChatMessagePreview} from "./chat-storage";
@@ -96,7 +97,7 @@ function assertUnchanged(t:WalletTarget,snapshot:string,persona:string){if(JSON.
 export async function refreshWalletLiving(ownerId?:string):Promise<{count:number;skipped:number}>{
  const t=captureWalletTarget(ownerId),key=targetKey(t);if(running.has(key))throw Error('该账户正在生成，请稍后重试。');running.add(key);
  try{
-
+  withdrawYtbIncome(t.ownerId,t.userIdentityId);
   const original=read(t),snapshot=JSON.stringify(original),persona=person(t).text,now=Date.now();let draft={...original};
   const first=!draft.roleAssetsInitialized&&!walletHasMeaningfulHistory(draft);
   if(first){const base=await baseProposal(t,draft,!!ownerId);draft={...draft,balance:base.currency==='CNY'?base.amount:0,currencyBalances:base.currency==='CNY'?{}:{[base.currency]:base.amount},transactions:[],roleAssetsInitialized:true};}

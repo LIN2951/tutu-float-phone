@@ -1440,7 +1440,7 @@ export function XiaohongshuApp({ onClose, onNotice: externalNotice, visible = tr
             saved: parsed.saved,
           });
           recordCharacterThreadCommentEvents(character, note, result.note, result.threadComments,result.mainComment.id);
-
+          
         }
         return nextNote;
       });
@@ -1452,7 +1452,7 @@ export function XiaohongshuApp({ onClose, onNotice: externalNotice, visible = tr
           note: characterPost,
         });
         recordCharacterThreadCommentEvents(character, characterPost, characterPost, characterPost.comments,characterPost.id);
-
+        
       }
       current = saveXiaohongshuState({
         ...current,
@@ -1697,7 +1697,7 @@ export function XiaohongshuApp({ onClose, onNotice: externalNotice, visible = tr
             saved: reaction.saved,
           });
           recordCharacterThreadCommentEvents(character, latestNote, applied.note, applied.threadComments,addedComment.id);
-
+          
         }
         if (reaction.followedAuthor) {
           const followerResult = addFollowersToState(nextAfterCharacter, [makeCharacterAccount(character)], latestNote);
@@ -1708,7 +1708,7 @@ export function XiaohongshuApp({ onClose, onNotice: externalNotice, visible = tr
               characterName: character.name,
               userDisplayName: latestNote.authorName,
             });
-
+            
           }
         }
         current = saveXiaohongshuState(nextAfterCharacter);
@@ -3449,3 +3449,4 @@ export function XiaohongshuApp({ onClose, onNotice: externalNotice, visible = tr
     </section>
   );
 }
+
