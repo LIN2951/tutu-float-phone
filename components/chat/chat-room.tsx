@@ -3214,7 +3214,7 @@ export function ChatRoom({ session, onBack, onDeleted, active = true }: ChatRoom
             dispatchVisibleNotice(msg);
             const body = getNoticeBody(msg);
             if (body) {
-                sendBrowserNotification(charN, { body: body.slice(0, 60), icon: chatAvatar || undefined });
+                sendBrowserNotification(charN, { body: body.slice(0, 60), icon: chatAvatar || undefined, chat: true });
             }
             const afterPublishResult = entry.afterPublish?.(msg);
             if (afterPublishResult) imageReplacementTasks.push(Promise.resolve(afterPublishResult));

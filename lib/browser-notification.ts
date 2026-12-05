@@ -71,8 +71,10 @@ function constructNotification(title: string, payload: NotificationOptions): voi
  */
 export function sendBrowserNotification(
     title: string,
-    options?: { body?: string; icon?: string; url?: string; independent?: boolean },
+    options?: { body?: string; icon?: string; url?: string; independent?: boolean; chat?: boolean },
 ): void {
+    // The APK posts chat messages from the central chat notice handler (lib/chat-system-notification).
+    if (options?.chat && isAndroidApp()) return;
     if(options?.independent)return; // Only Chat retains real-system notifications in resource022.
     if (!(options?.independent && isAndroidApp() ? nativeNotificationGranted() : isNotificationEnabled())) return;
     if (!document.hidden) return;

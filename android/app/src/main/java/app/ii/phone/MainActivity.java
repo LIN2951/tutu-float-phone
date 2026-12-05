@@ -34,6 +34,14 @@ public class MainActivity extends BridgeActivity {
   } catch(Exception error) { android.util.Log.e("FloatUpdates","Using bundled resources",error);bridgeBuilder.setServerPath(new ServerPath(ServerPath.PathType.ASSET_PATH,"public")); }
   super.onCreate(state);
   FloatSystemPlugin.applyKeepAlive(this);
+  FloatSystemPlugin.openChat(getIntent());
+  // Android 15 draws edge-to-edge and no longer shrinks the window for the keyboard. Shrink the
+  // content here, once, so the page never has to move itself and then move back.
+  androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(findViewById(android.R.id.content), (view, insets) -> {
+   if (android.os.Build.VERSION.SDK_INT < 35) return insets;
+   view.setPadding(0, 0, 0, insets.getInsets(WindowInsetsCompat.Type.ime()).bottom);
+   return new WindowInsetsCompat.Builder(insets).setInsets(WindowInsetsCompat.Type.ime(), androidx.core.graphics.Insets.NONE).build();
+  });
   WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
   WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
   controller.hide(WindowInsetsCompat.Type.statusBars());
@@ -48,5 +56,6 @@ public class MainActivity extends BridgeActivity {
    updateWatchdog.postDelayed(()->{try{if(resources.rollbackIfPending(candidate))applyResource();}catch(Exception error){android.util.Log.e("FloatUpdates","Rollback failed",error);}},90000);
   }catch(Exception error){android.util.Log.e("FloatUpdates","Resource activation failed",error);try{resources.rollback();String fallback=resources.activePath();if(fallback==null)bridge.setServerAssetPath("public");else bridge.setServerBasePath(fallback);}catch(Exception ignored){}}
  }
+ @Override protected void onNewIntent(android.content.Intent intent){super.onNewIntent(intent);FloatSystemPlugin.openChat(intent);}
  @Override public void onDestroy(){updateWatchdog.removeCallbacksAndMessages(null);super.onDestroy();}
 }

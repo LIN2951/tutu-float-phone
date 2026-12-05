@@ -185,6 +185,9 @@ const NetflixApp = lazyPreload(() => import("./netflix/netflix-app").then(m => (
 import { NetflixPauseBubble } from "./netflix/netflix-pause-bubble";
 import {captureRecentPreview,DesktopRecents,DesktopHomeBar,type RecentApp,type RecentPreview} from "./desktop-recents";
 import { sendBrowserNotification } from "@/lib/browser-notification";
+import { clearChatNotifications, postChatNotification } from "@/lib/chat-system-notification";
+import { FloatSystem } from "@/lib/float-system";
+import { isAndroidApp } from "@/lib/android-runtime";
 import type { ChatSharePayload } from "@/lib/chat-share";
 import { completePendingMcpOAuthCallback } from "@/lib/tool-executor";
 import { LayoutGrid, LoaderCircle, RefreshCw } from "lucide-react";
@@ -1027,9 +1030,15 @@ function useMobileCaretKeyboardLift() {
       applyLift(Math.min(keyboardInset, neededLift));
     };
 
+    // Android shrinks the window for the keyboard itself. Measuring mid-animation sees a
+    // transient gap and lifts the whole shell, which then drops back: wait until it settles.
+    const settleMs = /Android/i.test(navigator.userAgent) ? 350 : 0;
+    let settle = 0;
     const requestUpdate = () => {
       if (raf) window.cancelAnimationFrame(raf);
-      raf = window.requestAnimationFrame(update);
+      window.clearTimeout(settle);
+      if (settleMs) settle = window.setTimeout(() => { raf = window.requestAnimationFrame(update); }, settleMs);
+      else raf = window.requestAnimationFrame(update);
     };
 
     const handleFocusIn = (event: FocusEvent) => {
@@ -1040,6 +1049,7 @@ function useMobileCaretKeyboardLift() {
     };
 
     const handleFocusOut = () => {
+      window.clearTimeout(settle);
       focusedElement = null;
       applyLift(0);
     };
@@ -1062,6 +1072,7 @@ function useMobileCaretKeyboardLift() {
 
     return () => {
       if (raf) window.cancelAnimationFrame(raf);
+      window.clearTimeout(settle);
       document.removeEventListener("focusin", handleFocusIn);
       document.removeEventListener("focusout", handleFocusOut);
       document.removeEventListener("click", handleCaretMove, true);
@@ -2809,6 +2820,25 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
     }
   }, [collapseMessageNotice]);
 
+  // 点通知直达对应会话；打开会话即清掉它的通知
+  useEffect(() => {
+    if (!isAndroidApp()) return;
+    const open = () => void FloatSystem.consumeNotificationOpen()
+      .then(({ sessionId }) => { if (sessionId) openChatSessionFromNotice(sessionId); })
+      .catch(() => undefined);
+    open();
+    const listening = FloatSystem.addListener("notificationOpen", open);
+    return () => { void listening.then(handle => handle.remove()).catch(() => undefined); };
+  }, [openChatSessionFromNotice]);
+  useEffect(() => {
+    const sessionId = activeApp === "chat" ? activeChatSession?.id : undefined;
+    if (!sessionId) return;
+    const clear = () => { if (!document.hidden) clearChatNotifications(sessionId); };
+    clear();
+    document.addEventListener("visibilitychange", clear);
+    return () => document.removeEventListener("visibilitychange", clear);
+  }, [activeApp, activeChatSession?.id]);
+
   useEffect(()=>{const fn=(e:Event)=>{const id=(e as CustomEvent<{sessionId:string}>).detail?.sessionId;if(!id)return;setActiveApp("chat");setChatInitSessionId(id);window.setTimeout(()=>window.dispatchEvent(new CustomEvent(CHAT_OPEN_SESSION_EVENT,{detail:{sessionId:id}})),30);};window.addEventListener("rabbit-restore-call",fn);return()=>window.removeEventListener("rabbit-restore-call",fn);},[]);
   useEffect(()=>{const fn=(e:Event)=>{const url=(e as CustomEvent<string>).detail;if(url.startsWith('/#sms=')){setSmsOpenThreadId(decodeURIComponent(url.slice(7)));setActiveApp('sms');}else if(url.startsWith('/#phone'))setActiveApp('phone');else setActiveApp('chat');};window.addEventListener('rabbit-notification-open',fn);return()=>window.removeEventListener('rabbit-notification-open',fn);},[]);
   const handleNoticeClick = useCallback(() => {
@@ -2860,7 +2890,9 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
       const isCurrentMainChat = activeApp === "chat" && activeChatSession?.id === detail.sessionId;
       const isCurrentMiniChat = showMiniChat && miniSessionRef.current?.id === detail.sessionId;
       // 测试弹窗（提示音设置里触发）不受“正在实时聊天则不弹横幅”限制
-      if (!detail.isTest && (isCurrentMainChat || isCurrentMiniChat)) return;
+      const viewing = isCurrentMainChat || isCurrentMiniChat;
+      // 切到后台后，即使停在这个会话里也要发系统通知
+      if (!detail.isTest && !document.hidden && viewing) return;
 
       const sessions = loadChatSessions();
       const session = sessions.find(s => s.id === detail.sessionId);
@@ -2871,13 +2903,18 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
       const char = !isGroup ? chars.find(c => c.id === session.contactId) : null;
       const title = isGroup ? session.groupName || "群聊" : chatContactDisplayName(session.contactId, session);
 
+      const avatar = isGroup ? session.groupAvatar || null : resolveChatCharacterAvatar(char) || detail.avatar || null;
+      if (document.hidden && !detail.isTest) {
+        postChatNotification({ sessionId: detail.sessionId, title, body: detail.body, avatar });
+        if (viewing) return;
+      }
       noticeDragRef.current = { startY: 0, dy: 0, dragging: false, far: false };
       setNoticeDragY(0);
       enqueueIslandNotice({
         sessionId: detail.sessionId,
         title,
         body: "Chat",
-        avatar: isGroup ? session.groupAvatar || null : resolveChatCharacterAvatar(char) || detail.avatar || null,
+        avatar,
         isGroup,
       });
     };

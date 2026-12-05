@@ -10,7 +10,37 @@ import com.getcapacitor.annotation.*;
 @CapacitorPlugin(name="FloatSystem")
 public class FloatSystemPlugin extends Plugin {
     private static FloatSystemPlugin instance;
+    private static String pendingSession="";
     @Override public void load() { instance=this; }
+
+    /** A tapped message notification; held until the web app asks, so cold starts work too. */
+    static void openChat(Intent intent) {
+        String sessionId=intent==null ? null : intent.getStringExtra(FloatNotifications.EXTRA_SESSION);
+        if (sessionId==null || sessionId.isEmpty()) return;
+        intent.removeExtra(FloatNotifications.EXTRA_SESSION);
+        pendingSession=sessionId;
+        if (instance!=null) instance.notifyListeners("notificationOpen", new JSObject().put("sessionId", sessionId));
+    }
+    @PluginMethod public void consumeNotificationOpen(PluginCall call) {
+        String sessionId=pendingSession; pendingSession="";
+        call.resolve(new JSObject().put("sessionId", sessionId));
+    }
+    @PluginMethod public void showMessage(PluginCall call) {
+        FloatNotifications.show(getContext(), call.getString("sessionId", ""), call.getString("title", "新消息"),
+            call.getString("body", ""), call.getString("avatar", ""));
+        call.resolve();
+    }
+    @PluginMethod public void clearMessages(PluginCall call) {
+        FloatNotifications.clear(getContext(), call.getString("sessionId", ""));
+        call.resolve();
+    }
+    @PluginMethod public void openNotificationSettings(PluginCall call) {
+        Intent intent=android.os.Build.VERSION.SDK_INT>=26
+            ? new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getContext().getPackageName())
+            : new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", getContext().getPackageName(), null));
+        try { getContext().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); call.resolve(); }
+        catch (Exception error) { call.reject("无法打开系统通知设置"); }
+    }
 
     static void emit(String action, double position) {
         FloatSystemPlugin plugin=instance;

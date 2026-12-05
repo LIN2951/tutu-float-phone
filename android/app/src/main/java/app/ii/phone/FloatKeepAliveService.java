@@ -17,7 +17,7 @@ public class FloatKeepAliveService extends Service {
         Intent open=new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         Notification.Builder builder=Build.VERSION.SDK_INT>=26 ? new Notification.Builder(this, CHANNEL) : new Notification.Builder(this);
         Notification notification=builder.setSmallIcon(R.drawable.ic_media_note)
-            .setContentTitle("float 正在后台运行").setContentText("用于接收角色消息，可在设置 → 安卓应用中关闭")
+            .setContentTitle("float 正在后台运行").setContentText("用于接收角色消息，可在设置 → 关于与更新中关闭")
             .setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE)).setOngoing(true).build();
         if (Build.VERSION.SDK_INT>=34) startForeground(4102, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         else startForeground(4102, notification);
