@@ -1,5 +1,5 @@
-import {batchReportOf,formatBatchReport} from '@/lib/generation-batch-result';
 'use client';
+import {batchReportOf,formatBatchReport} from '@/lib/generation-batch-result';
 import {openYtbCard,keyYtbCard} from './ytb-card-events';
 import {commentTotal} from '@/lib/ytb-engagement';
 
