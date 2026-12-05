@@ -78,6 +78,11 @@ export function useMusicControlsOptional(): MusicControlsValue | null {
 const QUEUE_STORAGE_KEY = "ai_phone_music_queue_v1";
 registerKvMigration(QUEUE_STORAGE_KEY);
 const QUEUE_MAX_SIZE = 200;
+const URL_CACHE_MS = 10 * 60 * 1000; // Netease links expire; never reuse an old one
+const STALL_RECOVER_MS = 12_000;
+
+type LoadResult = "ok" | "failed" | "superseded";
+type LoadOptions = { single?: boolean; startAt?: number };
 
 function loadPersistedQueue(): MusicTrack[] {
     if (typeof window === "undefined") return [];
@@ -104,6 +109,16 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     const resolveRequestRef = useRef(0);
     const lastSavedRef = useRef(0);
     const pendingSeekRef = useRef<{trackId:string;time:number} | null>(null);
+    // Playback control reads these refs, so notification-card commands never see stale state.
+    const currentRef = useRef<MusicTrack | null>(null);
+    const queueRef = useRef<MusicTrack[]>([]);
+    const loadingRef = useRef(false);
+    const wantPlayRef = useRef(false);
+    const urlCacheRef = useRef(new Map<string, { url: string; at: number }>());
+    const shuffleNextRef = useRef<string | null>(null);
+    const recoveredRef = useRef<string | null>(null);
+    const stallTimerRef = useRef(0);
+    const handlersRef = useRef({ ended: () => {}, broken: () => {} });
     const flushCardProgress = useCallback(() => {
         const audio=audioRef.current,track=activeTrackRef.current;
         if(audio && track) syncSharedMusicPosition(track.id,audio.currentTime,Number.isFinite(audio.duration)?audio.duration:track.duration);
@@ -120,6 +135,12 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     const [volume, setVolumeState] = useState(0.8);
     const [showFullPlayer, setShowFullPlayer] = useState(false);
     const [floatDismissed, setFloatDismissed] = useState(false);
+
+    queueRef.current = queue;
+    const showTrack = useCallback((track: MusicTrack | null) => {
+        currentRef.current = track;
+        setCurrentTrack(track);
+    }, []);
 
     // Persist queue on change.
     useEffect(() => {
@@ -146,16 +167,33 @@ export function MusicProvider({ children }: { children: ReactNode }) {
             const pending=pendingSeekRef.current;
             if(pending && activeTrackRef.current?.id===pending.trackId){audio.currentTime=Math.min(pending.time,audio.duration || pending.time);setCurrentTime(audio.currentTime);pendingSeekRef.current=null;}
         });
-        audio.addEventListener("ended", () => {
-            handleTrackEnd();
+        audio.addEventListener("ended", () => handlersRef.current.ended());
+        // Switching songs pauses briefly; that must not flip the button or the system card.
+        audio.addEventListener("pause", () => {
+            clearTimeout(stallTimerRef.current);
+            if (loadingRef.current || !audio.paused) return;
+            setIsPlaying(false);
+            flushCardProgress();
         });
-        audio.addEventListener("pause", () => {setIsPlaying(false);flushCardProgress();});
         window.addEventListener("pagehide",flushCardProgress);
         audio.addEventListener("play", () => setIsPlaying(true));
+        audio.addEventListener("playing", () => clearTimeout(stallTimerRef.current));
+        const watchStall = () => {
+            clearTimeout(stallTimerRef.current);
+            const at = audio.currentTime;
+            stallTimerRef.current = window.setTimeout(() => {
+                if (!audio.paused && Math.abs(audio.currentTime - at) < 0.5) handlersRef.current.broken();
+            }, STALL_RECOVER_MS);
+        };
+        audio.addEventListener("waiting", watchStall);
+        audio.addEventListener("stalled", watchStall);
+        audio.addEventListener("error", () => handlersRef.current.broken());
 
         return () => {
             flushCardProgress();
+            clearTimeout(stallTimerRef.current);
             window.removeEventListener("pagehide",flushCardProgress);
+            activeTrackRef.current = null;
             audio.pause();
             audio.src = "";
             if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
@@ -163,44 +201,8 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const handleTrackEnd = useCallback(() => {
-        if (sharedSingleRef.current) { setIsPlaying(false); flushCardProgress(); return; }
-        setCurrentTrack(prev => {
-            setQueueRaw(q => {
-                if (q.length === 0) return q;
-
-                // Find current index
-                const idx = prev ? q.findIndex(t => t.id === prev.id) : -1;
-
-                let nextTrack: MusicTrack | null = null;
-                // Read playMode from DOM to avoid stale closure
-                const mode = playModeRef.current;
-
-                if (mode === "repeat-one") {
-                    nextTrack = prev;
-                } else if (mode === "shuffle") {
-                    const randomIdx = Math.floor(Math.random() * q.length);
-                    nextTrack = q[randomIdx];
-                } else {
-                    // sequence
-                    const nextIdx = idx + 1;
-                    if (nextIdx < q.length) {
-                        nextTrack = q[nextIdx];
-                    }
-                }
-
-                if (nextTrack) {
-                    // Defer to avoid state conflicts
-                    setTimeout(() => loadAndPlay(nextTrack!), 0);
-                }
-                return q;
-            });
-            return prev;
-        });
-    }, []);
-
     const playModeRef = useRef(playMode);
-    useEffect(() => { playModeRef.current = playMode; }, [playMode]);
+    useEffect(() => { playModeRef.current = playMode; shuffleNextRef.current = null; }, [playMode]);
 
     const cleanupBlobUrl = useCallback(() => {
         if (blobUrlRef.current) {
@@ -209,52 +211,168 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         }
     }, []);
 
-    const loadAndPlay = useCallback(async (track: MusicTrack, options?: {single?:boolean;startAt?:number}) => {
+    const neteaseUrl = useCallback(async (trackId: string): Promise<string | null> => {
+        const cached = urlCacheRef.current.get(trackId);
+        if (cached && Date.now() - cached.at < URL_CACHE_MS) return cached.url;
+        const url = await getNeteasePlayUrl(parseInt(trackId.replace("netease_", ""), 10));
+        if (url) urlCacheRef.current.set(trackId, { url, at: Date.now() });
+        return url;
+    }, []);
+
+    /** The queue index that follows `from`; -1 when sequential playback has reached the end. */
+    const followingIndex = useCallback((from: number, direction: 1 | -1, auto: boolean): number => {
+        const q = queueRef.current;
+        if (q.length === 0) return -1;
+        if (playModeRef.current === "shuffle") {
+            if (q.length === 1) return 0;
+            const planned = q.findIndex(t => t.id === shuffleNextRef.current);
+            if (planned >= 0 && planned !== from) return planned;
+            let random = Math.floor(Math.random() * (q.length - 1));
+            if (random >= from && from >= 0) random += 1;
+            return random;
+        }
+        if (from < 0) return direction === 1 ? 0 : q.length - 1;
+        const target = from + direction;
+        if (auto && target >= q.length) return -1;
+        return (target + q.length) % q.length;
+    }, []);
+
+    /** Fetch the next link while this song plays, so the switch is immediate even in the background. */
+    const prefetchNext = useCallback((track: MusicTrack) => {
+        const q = queueRef.current;
+        const from = q.findIndex(t => t.id === track.id);
+        shuffleNextRef.current = null;
+        const index = followingIndex(from, 1, false);
+        const upcoming = q[index];
+        if (!upcoming) return;
+        if (playModeRef.current === "shuffle") shuffleNextRef.current = upcoming.id;
+        if (upcoming.id.startsWith("netease_")) void neteaseUrl(upcoming.id).catch(() => undefined);
+    }, [followingIndex, neteaseUrl]);
+
+    const loadAndPlay = useCallback(async (track: MusicTrack, options?: LoadOptions): Promise<LoadResult> => {
         const audio = audioRef.current;
-        if (!audio) return;
+        if (!audio) return "failed";
 
         ++resolveRequestRef.current;
         const request=++requestRef.current;
         flushCardProgress();
+        loadingRef.current = true;
+        wantPlayRef.current = true;
+        clearTimeout(stallTimerRef.current);
         audio.pause();
         cleanupBlobUrl();
+        activeTrackRef.current = null;
+        // Show the chosen song at once; its link is resolved in the background.
+        showTrack(track);
+        setDuration(track.duration || 0);
+        setCurrentTime(options?.startAt || 0);
+        setIsPlaying(true);
 
-        // Netease tracks: fetch play URL from API
-        if (track.id.startsWith("netease_")) {
-            const nid = parseInt(track.id.replace("netease_", ""), 10);
-            const playUrl = await getNeteasePlayUrl(nid);
-            if (!playUrl || request!==requestRef.current) return;
-            audio.src = playUrl;
-        } else {
-            // Local tracks: load blob from IndexedDB
-            const blob = await getAudioBlob(track.id);
-            if (!blob || request!==requestRef.current) return;
-            const url = URL.createObjectURL(blob);
-            blobUrlRef.current = url;
-            audio.src = url;
+        let source: string | null = null;
+        try {
+            if (track.id.startsWith("netease_")) {
+                source = await neteaseUrl(track.id);
+            } else {
+                const blob = await getAudioBlob(track.id);
+                if (blob && request===requestRef.current) {
+                    source = URL.createObjectURL(blob);
+                    blobUrlRef.current = source;
+                }
+            }
+        } catch (error) {
+            console.warn("[Music] load failed", error);
+        }
+        if (request!==requestRef.current) return "superseded";
+        if (!source) {
+            loadingRef.current = false;
+            setIsPlaying(false);
+            return "failed";
+        }
+        if (!track.id.startsWith("netease_")) {
             const playedAt = new Date().toISOString();
             void markTrackPlayed(track.id, playedAt).catch(() => undefined);
             track = { ...track, lastPlayedAt: playedAt };
+            showTrack(track);
         }
 
+        audio.src = source;
         activeTrackRef.current=track;
         sharedSingleRef.current=options?.single===true;
         pendingSeekRef.current=options?.startAt ? {trackId:track.id,time:options.startAt} : null;
-        setCurrentTrack(track);
-        setDuration(track.duration || 0);
-        setCurrentTime(0);
+        if (!wantPlayRef.current) { loadingRef.current = false; setIsPlaying(false); return "ok"; }
 
+        // Stay "loading" until play settles, so a bad source is handled here only, not by the error listener too.
         try {
-            if(options?.startAt && audio.readyState>0){audio.currentTime=Math.min(options.startAt,audio.duration||options.startAt);pendingSeekRef.current=null;}
             await audio.play();
-        } catch {
-            // Autoplay blocked — user interaction needed
+        } catch (error) {
+            if (request!==requestRef.current) return "superseded";
+            loadingRef.current = false;
+            setIsPlaying(false);
+            // Paused meanwhile, or autoplay blocked: not the song's fault. Anything else is.
+            return !wantPlayRef.current || (error as Error)?.name === "NotAllowedError" ? "ok" : "failed";
         }
-    }, [cleanupBlobUrl,flushCardProgress]);
+        if (request!==requestRef.current) return "superseded";
+        loadingRef.current = false;
+        prefetchNext(track);
+        return "ok";
+    }, [cleanupBlobUrl,flushCardProgress,neteaseUrl,prefetchNext,showTrack]);
+
+    /** Moves through the queue, skipping songs that cannot be played (VIP, no rights, no network). */
+    const step = useCallback(async (direction: 1 | -1, auto: boolean) => {
+        const current = currentRef.current;
+        if (!current) return;
+        let from = queueRef.current.findIndex(t => t.id === current.id);
+        for (let attempt = 0; attempt < Math.min(queueRef.current.length, 5); attempt += 1) {
+            const index = followingIndex(from, direction, auto);
+            const candidate = queueRef.current[index];
+            if (!candidate) break;
+            shuffleNextRef.current = null;
+            if (await loadAndPlay(candidate) !== "failed") return;
+            from = index;
+        }
+        if (!loadingRef.current && audioRef.current?.paused) setIsPlaying(false);
+    }, [followingIndex, loadAndPlay]);
+
+    handlersRef.current = {
+        ended: () => {
+            const audio = audioRef.current;
+            if (sharedSingleRef.current) { setIsPlaying(false); flushCardProgress(); return; }
+            if (playModeRef.current === "repeat-one" && audio) {
+                audio.currentTime = 0;
+                audio.play().catch(() => setIsPlaying(false));
+                return;
+            }
+            if (followingIndex(queueRef.current.findIndex(t => t.id === currentRef.current?.id), 1, true) < 0) {
+                setIsPlaying(false);
+                return;
+            }
+            void step(1, true);
+        },
+        // Expired link, dropped network or a stalled stream: fetch a fresh link once, then move on.
+        broken: () => {
+            const track = activeTrackRef.current;
+            const audio = audioRef.current;
+            if (!track || !audio || loadingRef.current) return;
+            if (track.id.startsWith("netease_") && recoveredRef.current !== track.id) {
+                recoveredRef.current = track.id;
+                const wanted = wantPlayRef.current;
+                urlCacheRef.current.delete(track.id);
+                const single = sharedSingleRef.current;
+                void loadAndPlay(track, { startAt: audio.currentTime, single }).then(result => {
+                    if (result === "failed" && wanted && !single) void step(1, true);
+                });
+                wantPlayRef.current = wanted;
+                return;
+            }
+            if (wantPlayRef.current && !sharedSingleRef.current) void step(1, true);
+            else setIsPlaying(false);
+        },
+    };
 
     const playTrack = useCallback((track: MusicTrack) => {
         setFloatDismissed(false);
-        loadAndPlay(track);
+        recoveredRef.current = null;
+        void loadAndPlay(track);
     }, [loadAndPlay]);
 
     /** Play from a direct URL (for online streaming) */
@@ -265,63 +383,53 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         ++requestRef.current;
         ++resolveRequestRef.current;
         flushCardProgress();
+        loadingRef.current = false;
+        wantPlayRef.current = true;
+        recoveredRef.current = null;
         audio.pause();
         cleanupBlobUrl();
         audio.src = url;
+        if (track.id.startsWith("netease_")) urlCacheRef.current.set(track.id, { url, at: Date.now() });
         activeTrackRef.current=track;
         sharedSingleRef.current=options?.single===true;
         pendingSeekRef.current=options?.startAt ? {trackId:track.id,time:options.startAt} : null;
-        setCurrentTrack(track);
+        showTrack(track);
         setDuration(track.duration || 0);
         setCurrentTime(0);
-        if(options?.startAt && audio.readyState>0){audio.currentTime=Math.min(options.startAt,audio.duration||options.startAt);pendingSeekRef.current=null;}
-        audio.play().catch(() => {});
-    }, [cleanupBlobUrl,flushCardProgress]);
+        audio.play().then(() => prefetchNext(track)).catch(() => {});
+    }, [cleanupBlobUrl,flushCardProgress,prefetchNext,showTrack]);
 
     const pause = useCallback(() => {
+        wantPlayRef.current = false;
+        if (loadingRef.current) setIsPlaying(false);
         audioRef.current?.pause();
     }, []);
 
     const resume = useCallback(() => {
-        audioRef.current?.play().catch(() => {});
-    }, []);
+        const audio = audioRef.current;
+        const track = currentRef.current;
+        wantPlayRef.current = true;
+        if (!audio || !track) return;
+        if (loadingRef.current) { setIsPlaying(true); return; }
+        // The song failed to load, or its link died while paused: load it again from here.
+        if (activeTrackRef.current?.id !== track.id) { void loadAndPlay(track); return; }
+        if (audio.error) {
+            urlCacheRef.current.delete(track.id);
+            void loadAndPlay(track, { startAt: audio.currentTime });
+            return;
+        }
+        audio.play().catch(() => {});
+    }, [loadAndPlay]);
 
     const togglePlay = useCallback(() => {
         const audio = audioRef.current;
         if (!audio) return;
-        if (audio.paused) audio.play().catch(() => {});
-        else audio.pause();
-    }, []);
+        if (loadingRef.current ? wantPlayRef.current : !audio.paused) pause();
+        else resume();
+    }, [pause, resume]);
 
-    const next = useCallback(() => {
-        if (queue.length === 0 || !currentTrack) return;
-        const idx = queue.findIndex(t => t.id === currentTrack.id);
-        let nextIdx: number;
-        if (playMode === "shuffle") {
-            nextIdx = Math.floor(Math.random() * queue.length);
-        } else {
-            nextIdx = (idx + 1) % queue.length;
-        }
-        loadAndPlay(queue[nextIdx]);
-    }, [queue, currentTrack, playMode, loadAndPlay]);
-
-    const prev = useCallback(() => {
-        if (queue.length === 0 || !currentTrack) return;
-        const audio = audioRef.current;
-        // If more than 3s into the song, restart it
-        if (audio && audio.currentTime > 3) {
-            audio.currentTime = 0;
-            return;
-        }
-        const idx = queue.findIndex(t => t.id === currentTrack.id);
-        let prevIdx: number;
-        if (playMode === "shuffle") {
-            prevIdx = Math.floor(Math.random() * queue.length);
-        } else {
-            prevIdx = (idx - 1 + queue.length) % queue.length;
-        }
-        loadAndPlay(queue[prevIdx]);
-    }, [queue, currentTrack, playMode, loadAndPlay]);
+    const next = useCallback(() => { void step(1, false); }, [step]);
+    const prev = useCallback(() => { void step(-1, false); }, [step]);
 
     const seek = useCallback((time: number) => {
         const audio = audioRef.current;
@@ -344,14 +452,17 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const setTrackLiked = useCallback((trackId: string, liked: boolean) => {
-        setCurrentTrack(prev => prev?.id === trackId ? { ...prev, liked } : prev);
+        if (currentRef.current?.id === trackId) showTrack({ ...currentRef.current, liked });
         setQueueRaw(prev => prev.map(item => item.id === trackId ? { ...item, liked } : item));
         if (!trackId.startsWith("netease_")) void updateTrackMeta(trackId, { liked });
-    }, []);
+    }, [showTrack]);
 
     const stop = useCallback(() => {
         ++requestRef.current; ++resolveRequestRef.current;
         flushCardProgress();
+        loadingRef.current = false;
+        wantPlayRef.current = false;
+        clearTimeout(stallTimerRef.current);
         const audio = audioRef.current;
         if (audio) {
             audio.pause();
@@ -361,12 +472,12 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         sharedSingleRef.current=false;
         activeTrackRef.current=null;
         pendingSeekRef.current=null;
-        setCurrentTrack(null);
+        showTrack(null);
         setIsPlaying(false);
         setCurrentTime(0);
         setDuration(0);
         setShowFullPlayer(false);
-    }, [cleanupBlobUrl,flushCardProgress]);
+    }, [cleanupBlobUrl,flushCardProgress,showTrack]);
 
     const removeFromQueue = useCallback((trackId: string) => {
         setQueueRaw(prev => {
@@ -377,6 +488,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const dismissFloat = useCallback(() => {
+        wantPlayRef.current = false;
         audioRef.current?.pause();
         setFloatDismissed(true);
     }, []);

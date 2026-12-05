@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory;
 import android.media.MediaMetadata;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
+import android.net.wifi.WifiManager;
 import android.os.*;
 import android.util.Base64;
 import java.io.InputStream;
@@ -27,6 +28,20 @@ public class FloatMediaService extends Service {
     private double duration, position;
     private boolean playing, liked;
     private Bitmap cover;
+    private PowerManager.WakeLock wakeLock;
+    private WifiManager.WifiLock wifiLock;
+
+    /** While playing, the CPU and Wi-Fi must stay up so the next song can be fetched with the screen off. */
+    private void holdAwake(boolean hold) {
+        if (hold) {
+            if (!wakeLock.isHeld()) wakeLock.acquire(60*60*1000L);
+            if (!wifiLock.isHeld()) wifiLock.acquire();
+        } else {
+            // Pause also happens briefly between songs, so let go a little later.
+            if (wakeLock.isHeld()) wakeLock.acquire(60*1000L);
+            if (wifiLock.isHeld()) wifiLock.release();
+        }
+    }
 
     @Override public void onCreate() {
         super.onCreate();
@@ -47,6 +62,10 @@ public class FloatMediaService extends Service {
             @Override public void onCustomAction(String action, Bundle extras) { control(action, 0); }
         });
         session.setActive(true);
+        wakeLock=((PowerManager)getSystemService(POWER_SERVICE)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "float:music");
+        wakeLock.setReferenceCounted(false);
+        wifiLock=((WifiManager)getApplicationContext().getSystemService(WIFI_SERVICE)).createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "float:music");
+        wifiLock.setReferenceCounted(false);
     }
 
     private void control(String action, double at) {
@@ -63,10 +82,11 @@ public class FloatMediaService extends Service {
             title=intent.getStringExtra("title"); artist=intent.getStringExtra("artist");
             duration=intent.getDoubleExtra("duration", 0); position=intent.getDoubleExtra("position", 0);
             playing=intent.getBooleanExtra("playing", false); liked=intent.getBooleanExtra("liked", false);
-            String next=intent.getStringExtra("coverUrl");
+            String next=FloatSystemPlugin.coverUrl;
             if (next!=null && !next.equals(coverUrl)) { coverUrl=next; cover=null; loadCover(next); }
         }
         publish();
+        holdAwake(playing);
         return START_NOT_STICKY;
     }
 
@@ -144,6 +164,8 @@ public class FloatMediaService extends Service {
     @Override public void onTaskRemoved(Intent rootIntent) { stopSelf(); }
     @Override public void onDestroy() {
         running=false;
+        if (wakeLock.isHeld()) wakeLock.release();
+        if (wifiLock.isHeld()) wifiLock.release();
         session.setActive(false);
         session.release();
         stopForeground(true);

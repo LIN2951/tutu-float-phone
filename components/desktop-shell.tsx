@@ -1009,13 +1009,13 @@ function useMobileCaretKeyboardLift() {
       }
       const keyboardTop = viewport.offsetTop + viewport.height;
       const keyboardInset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop);
-      const targetRect = getKeyboardTargetRect(element);
-      const gap = 36;
-
       if (keyboardInset < 80) {
         applyLift(0);
         return;
       }
+      // Measuring the caret forces layout, so only do it when something is actually covered.
+      const targetRect = getKeyboardTargetRect(element);
+      const gap = 36;
 
       const shell = element.closest(".phone-shell-wrap");
       if (!shell) {

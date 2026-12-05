@@ -33,6 +33,8 @@ public class MainActivity extends BridgeActivity {
    bridgeBuilder.setServerPath(new ServerPath(path==null?ServerPath.PathType.ASSET_PATH:ServerPath.PathType.BASE_PATH,path==null?"public":path));
   } catch(Exception error) { android.util.Log.e("FloatUpdates","Using bundled resources",error);bridgeBuilder.setServerPath(new ServerPath(ServerPath.PathType.ASSET_PATH,"public")); }
   super.onCreate(state);
+  // Keep the page's process at full priority off-screen: it is the music player.
+  if (android.os.Build.VERSION.SDK_INT >= 26) bridge.getWebView().setRendererPriorityPolicy(android.webkit.WebView.RENDERER_PRIORITY_IMPORTANT, false);
   FloatSystemPlugin.applyKeepAlive(this);
   FloatSystemPlugin.openChat(getIntent());
   // Android 15 draws edge-to-edge and no longer shrinks the window for the keyboard. Shrink the

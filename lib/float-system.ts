@@ -14,6 +14,7 @@ export const FloatSystem = registerPlugin<{
     showMessage(options: { sessionId: string; title: string; body: string; avatar: string }): Promise<void>;
     clearMessages(options: { sessionId?: string }): Promise<void>;
     openNotificationSettings(): Promise<void>;
+    openBatterySettings(): Promise<void>;
     consumeNotificationOpen(): Promise<{ sessionId: string }>;
     addListener(event: "notificationOpen", listener: (data: { sessionId: string }) => void): Promise<PluginListenerHandle>;
     addListener(event: "mediaControl", listener: (control: SystemMediaControl) => void): Promise<PluginListenerHandle>;

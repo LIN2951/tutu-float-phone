@@ -62,6 +62,7 @@ import { OfflineSceneClock, requestOfflineSceneAction, OfflineSceneControls } fr
 import { formatOfflineTurnXml as formatOfflineTurnXmlShared, buildOfflinePromptHistory as buildOfflinePromptHistoryShared } from "@/lib/offline-prompt-builder";
 import { getStatusRegionConfig, isCustomStatusRegionActive, STATUS_REGION_UPDATED_EVENT } from "@/lib/chat-status-region";
 import { CustomStatusFrame } from "@/components/chat/custom-status-frame";
+import { fitTextarea } from "@/lib/fit-textarea";
 import { sendBrowserNotification } from "@/lib/browser-notification";
 import { dispatchChatMessageNotice } from "@/lib/chat-notification-events";
 import { shouldSendChatInputOnEnter } from "@/lib/chat-input-keyboard";
@@ -950,8 +951,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                 onChange={e => {
                     setInputText(e.target.value);
                     setSuggestClosed(false);
-                    e.target.style.height = "auto";
-                    e.target.style.height = Math.min(e.target.scrollHeight, 120) + "px";
+                    fitTextarea(e.target, 120);
                 }}
                 onFocus={() => {
                     if (panelOpen) onClosePanels();
@@ -1176,8 +1176,7 @@ const LegacyOfflineTextInputBar = memo(forwardRef<OfflineTextInputHandle, {
                 onChange={e => {
                     inputTextRef.current = e.target.value;
                     setInputText(e.target.value);
-                    e.target.style.height = "auto";
-                    e.target.style.height = Math.min(e.target.scrollHeight, 120) + "px";
+                    fitTextarea(e.target, 120);
                 }}
                 onFocus={() => {
                     if (showEmojiPanel) onCloseEmojiPanel();

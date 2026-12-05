@@ -10,6 +10,8 @@ import com.getcapacitor.annotation.*;
 @CapacitorPlugin(name="FloatSystem")
 public class FloatSystemPlugin extends Plugin {
     private static FloatSystemPlugin instance;
+    // Covers can be large data URLs, too big to pass through an Intent.
+    static volatile String coverUrl="";
     private static String pendingSession="";
     @Override public void load() { instance=this; }
 
@@ -42,16 +44,23 @@ public class FloatSystemPlugin extends Plugin {
         catch (Exception error) { call.reject("无法打开系统通知设置"); }
     }
 
+    /** The app's system page, where vendors keep the battery restriction switches. */
+    @PluginMethod public void openBatterySettings(PluginCall call) {
+        Intent intent=new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", getContext().getPackageName(), null));
+        try { getContext().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); call.resolve(); }
+        catch (Exception error) { call.reject("无法打开系统设置"); }
+    }
+
     static void emit(String action, double position) {
         FloatSystemPlugin plugin=instance;
         if (plugin!=null) plugin.notifyListeners("mediaControl", new JSObject().put("action", action).put("position", position));
     }
 
     @PluginMethod public void updateMedia(PluginCall call) {
+        coverUrl=call.getString("coverUrl", "");
         Intent intent=new Intent(getContext(), FloatMediaService.class).setAction(FloatMediaService.UPDATE)
             .putExtra("title", call.getString("title", ""))
             .putExtra("artist", call.getString("artist", ""))
-            .putExtra("coverUrl", call.getString("coverUrl", ""))
             .putExtra("duration", call.getData().optDouble("duration", 0))
             .putExtra("position", call.getData().optDouble("position", 0))
             .putExtra("playing", call.getBoolean("playing", false))

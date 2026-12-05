@@ -169,10 +169,8 @@ export default function MusicApp({ onClose }: Props) {
     };
 
     const handlePlay = (track: MusicTrack) => {
-        // Add this single track to front of queue (if not already in it)
-        if (!player.queue.some(t => t.id === track.id)) {
-            player.setQueue([track, ...player.queue]);
-        }
+        // Playing from the library makes the whole library the queue, so next/previous have songs to go to.
+        player.setQueue(tracks.some(t => t.id === track.id) ? tracks : [track, ...tracks]);
         player.playTrack(track);
     };
 

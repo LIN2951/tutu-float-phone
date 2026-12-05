@@ -372,54 +372,9 @@ export default function MusicPlayer() {
     const track = player.currentTrack;
     const waveBars = useMemo(() => waveHeights(track?.id || "lumen"), [track?.id]);
 
-    const getAdjacentTrack = (direction: "prev" | "next") => {
-        if (player.queue.length === 0 || !player.currentTrack) return null;
-        const idx = player.queue.findIndex(t => t.id === player.currentTrack!.id);
-        if (idx < 0) return null;
-        if (player.playMode === "shuffle") {
-            return player.queue[Math.floor(Math.random() * player.queue.length)] ?? null;
-        }
-        const offset = direction === "next" ? 1 : -1;
-        const nextIdx = (idx + offset + player.queue.length) % player.queue.length;
-        return player.queue[nextIdx] ?? null;
-    };
-
-    const handleSwitchToTrack = useCallback(async (target: typeof player.currentTrack) => {
-        if (!target) return;
-        if (target.id.startsWith("netease_")) {
-            beginMusicLoadingToast(target.id);
-            const nid = parseInt(target.id.replace("netease_", ""), 10);
-            const info = await getNeteasePlayInfo(nid);
-            if (!info.url) {
-                showMusicToast(info.reason || "加载失败，请稍后重试", 2600);
-                return;
-            }
-            player.playUrl(info.url, target);
-            if (info.trial) showMusicToast("VIP 歌曲，当前播放 30 秒试听", 2600);
-            return;
-        }
-        player.playTrack(target);
-    }, [beginMusicLoadingToast, player, showMusicToast]);
-
-    const handlePrev = useCallback(() => {
-        const target = getAdjacentTrack("prev");
-        if (target?.id.startsWith("netease_")) {
-            void handleSwitchToTrack(target);
-            return;
-        }
-        player.prev();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [handleSwitchToTrack, player]);
-
-    const handleNext = useCallback(() => {
-        const target = getAdjacentTrack("next");
-        if (target?.id.startsWith("netease_")) {
-            void handleSwitchToTrack(target);
-            return;
-        }
-        player.next();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [handleSwitchToTrack, player]);
+    // The shared player handles shuffle, unplayable songs and fetching links, here and on the system card.
+    const handlePrev = player.prev;
+    const handleNext = player.next;
 
     if (!track) return null;
 
@@ -703,7 +658,7 @@ export default function MusicPlayer() {
                                         role="button"
                                         tabIndex={0}
                                         {...(isCurrent ? { "data-current": "" } : {})}
-                                        onClick={() => { void handleSwitchToTrack(t); }}
+                                        onClick={() => { if (t) player.playTrack(t); }}
                                     >
                                         <span className="music-queue-item-idx">{idx + 1}</span>
                                         <div className="music-queue-item-info">
