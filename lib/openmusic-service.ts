@@ -25,9 +25,20 @@ export async function openMusicRequest(server:OpenMusicServer,type:string,id?:st
  for(const [k,v] of Object.entries(params)){if(!['server','type','id','redirect','cookie','token'].includes(k))url.searchParams.set(k,String(v));}
  const ctl=new AbortController(),abort=()=>ctl.abort();options.signal?.addEventListener('abort',abort,{once:true});if(options.signal?.aborted)abort();const timer=setTimeout(abort,60000);
  try{const r=await fetch(url,{headers:{Authorization:'Bearer '+c.token},credentials:'omit',redirect:'error',cache:'no-store',signal:ctl.signal});
- if(!r.ok){let code='';try{const d=await r.json();if(typeof d.code==='string'&&/^[A-Z0-9_]{1,80}$/.test(d.code))code=' · '+d.code;}catch{}throw Error('OpenMusic 请求失败（HTTP '+r.status+'）'+code);}
+ if(!r.ok){let code='';try{const d=await r.json();if(typeof d.code==='string'&&/^[A-Z0-9_]{1,80}$/.test(d.code))code=d.code;}catch{}const messages:Record<string,string>={
+ MUSIC_URL_UNAVAILABLE:'暂时无法播放这首歌，请重试',
+ MUSIC_ACCOUNT_UNAVAILABLE:'音乐账号暂不可用，请检查登录状态',
+ MUSIC_ACCOUNT_INVALID:'音乐账号登录已失效，请重新登录',
+ MUSIC_VERIFICATION_REQUIRED:'音乐账号需要验证，请前往管理后台',
+ OPENMUSIC_AUTH_REQUIRED:'音乐服务授权失败，请检查 Token 及授权设置',
+ OPENMUSIC_REPLAY:'音乐服务授权失败，请重试',
+ UPSTREAM_TIMEOUT:'音乐服务响应超时，请稍后重试',
+ UPSTREAM_REQUEST_FAILED:'音乐平台请求失败，请稍后重试',
+ RABBIT_LIBRARY_FORBIDDEN:'暂无音乐资料库权限，请检查 Token 设置',
+ RABBIT_ACCOUNT_NOT_SELECTED:'音乐账号暂不可用，请检查登录及账号选择'
+ };const fallback=r.status===401?'音乐服务授权失败，请检查 Token 及授权设置':type==='url'?'暂时无法播放这首歌，请重试':type==='search'?'搜索失败，请重试':type==='lrc'?'歌词加载失败，请重试':type==='comments'?'评论加载失败，请重试':'音乐数据加载失败，请重试';const error=Object.assign(new Error(messages[code]||fallback),{status:r.status,code});console.warn('[OpenMusic]',server,type,'HTTP',r.status,code);throw error;}
  const value=await r.json();if(!options.config&&JSON.stringify(c)!==JSON.stringify(normalize(loadOpenMusicConfig())))throw Error('音乐服务已切换，请重新加载');return value;
- }catch(e){if(ctl.signal.aborted)throw Error(options.signal?.aborted?'已取消音乐请求':'OpenMusic 请求超时');if(e instanceof TypeError)throw Error('OpenMusic 无法连接，请检查网络或跨域配置');if(!options.signal?.aborted&&!options.config)window.dispatchEvent(new CustomEvent('music-service-error',{detail:e instanceof Error?e.message:'OpenMusic 请求失败'}));throw e;}finally{clearTimeout(timer);options.signal?.removeEventListener('abort',abort);}
+ }catch(e){if(ctl.signal.aborted)throw Error(options.signal?.aborted?'已取消音乐请求':'音乐服务响应超时，请重试');if(e instanceof TypeError)throw Error('音乐服务连接失败，请检查网络后重试');if(type!=='url'&&!options.signal?.aborted&&!options.config)window.dispatchEvent(new CustomEvent('music-service-error',{detail:e instanceof Error?e.message:'OpenMusic 请求失败'}));throw e;}finally{clearTimeout(timer);options.signal?.removeEventListener('abort',abort);}
 }
 export function openMusicLibrary(server:OpenMusicServer,type:string,id?:string|number,params:Record<string,string|number>={}){return openMusicRequest(server,type,id,params,{library:true});}
 export function openMusicSongId(row:Row,server:OpenMusicServer,base=loadOpenMusicConfig().baseUrl):string{
@@ -48,7 +59,7 @@ export function openMusicSongs(value:unknown,server:OpenMusicServer,library=fals
  if(!Array.isArray(value))throw Error('OpenMusic 歌曲列表格式不正确');const songs=value.map(r=>mapOpenMusicSong(r,server,library)).filter((r):r is OpenMusicSong=>r!==null);if(value.length&&!songs.length)throw Error('OpenMusic 歌曲 ID 无法识别');return songs;
 }
 export async function openMusicSearch(server:OpenMusicServer,query:string,limit=30,signal?:AbortSignal){return openMusicSongs(await openMusicRequest(server,'search',query,{limit},{signal}),server).slice(0,limit);}
-export async function openMusicPlay(server:OpenMusicServer,id:string|number){const r=await openMusicRequest(server,'url',id,{quality:'standard'});const url=openMusicCover(r?.url);if(!url)throw Error('OpenMusic 未返回有效的 HTTPS 播放地址');return {url,preview:r.preview===true||r.trial===true||!!r.freeTrialInfo||r.quality==='preview'||r.quality==='试听',duration:Number(r.duration)||0};}
+export async function openMusicPlay(server:OpenMusicServer,id:string|number){const r=await openMusicRequest(server,'url',id,{quality:'standard'});const url=openMusicCover(r?.url);if(!url)throw Error('暂时无法播放这首歌，请重试');return {url,preview:r.preview===true||r.trial===true||!!r.freeTrialInfo||r.quality==='preview'||r.quality==='试听',duration:Number(r.duration)||0};}
 export async function openMusicLyrics(server:OpenMusicServer,id:string|number){const r=await openMusicRequest(server,'lrc',id,{format:'json'});return {lyrics:typeof r?.lyric==='string'?r.lyric:'',translatedLyrics:typeof r?.translation==='string'?r.translation:''};}
 export async function openMusicProfile(server:OpenMusicServer,config?:OpenMusicConfig){return openMusicRequest(server,'profile',undefined,{}, {library:true,config});}
 
