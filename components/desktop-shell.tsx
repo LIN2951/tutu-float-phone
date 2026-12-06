@@ -1842,6 +1842,13 @@ export function DesktopShell({ initialThemeProfile, initialThemeAssets, initialL
     }
     const materialFill=glassMaterialFill(restOverrides,effectiveAppearance==="night");
     if(materialFill)vars.push(`  --widget-glass-fill: ${materialFill};`);
+    // Extra clear-side control only when explicitly selected; positive saved blur stays unchanged.
+    const clearRaw=parseFloat(restOverrides["--widget-glass-clarity"]||"0");
+    if(Number.isFinite(clearRaw)&&clearRaw>0){
+      const clear=Math.max(0,Math.min(1,clearRaw/100));
+      vars.push(`  --widget-glass-haze-start: ${(.10*(1-.85*clear)).toFixed(3)};`);
+      vars.push(`  --widget-glass-haze-end: ${(.04*(1-.85*clear)).toFixed(3)};`);
+    }
     for (const [key, value] of Object.entries(restOverrides)) {
       if (key.startsWith("--") && value) vars.push(`  ${key}: ${value};`);
     }
