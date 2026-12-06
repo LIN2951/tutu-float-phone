@@ -569,7 +569,7 @@ export function PhoneThemeApp({
                       }}><RotateCcw size={15} aria-hidden="true"/>恢复默认</button>
                       <button type="button" className="glass-material-action glass-material-save" onClick={()=>{void onApply(draft);onNotice("玻璃材质已保存");}}><Save size={15} aria-hidden="true"/>保存材质</button>
                     </div>
-                    <p className="ts-11 text-[var(--c-text)]">0px 为原始清晰度；向左减少雾面底色，向右增加背景模糊。背景饱和度只增强原有颜色，灰白色壁纸变化不明显。</p>
+                    <p className="ts-11 text-[var(--c-text)]">0px 不额外增加玻璃模糊；向左减轻雾面，向右增加模糊。壁纸本身的模糊度另行设置；背景饱和度在彩色壁纸上更明显。</p>
                      <p className="ts-11 text-[var(--c-text)]">适用于玻璃模式的小组件、图标外罩、文件夹和 Dock；透明样式及自定义皮肤保持原样。</p>
                   </div>
                 </details>
