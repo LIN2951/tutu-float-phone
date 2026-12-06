@@ -1608,7 +1608,7 @@ function PlaylistsTab({ player, formatTime, onPlayNetease, onPlayAll, activePlay
 
 // ── Settings Tab ──
 function MusicFloatSettingsSection() {
-    const { mode, theme } = useMusicFloatSettings();
+    const { mode, theme, islandOff, orbOff } = useMusicFloatSettings();
     return (
         <div className="music-settings-section music-qr-section">
             <div className="music-settings-label">悬浮窗样式</div>
@@ -1620,6 +1620,11 @@ function MusicFloatSettingsSection() {
             <div className="music-bg-modes">
                 <button className="music-bg-mode" {...(theme === "black" ? { "data-on": "" } : {})} onClick={() => saveMusicFloatSettings({ theme: "black" })}>黑色</button>
                 <button className="music-bg-mode" {...(theme === "white" ? { "data-on": "" } : {})} onClick={() => saveMusicFloatSettings({ theme: "white" })}>白色</button>
+            </div>
+            <div className="music-settings-hint">只隐藏悬浮窗，不会停止或打断播放；随时可以再打开。</div>
+            <div className="music-bg-modes">
+                <button className="music-bg-mode" {...(islandOff ? { "data-on": "" } : {})} onClick={() => saveMusicFloatSettings({ islandOff: !islandOff })}>{islandOff ? "灵动岛：已隐藏" : "隐藏灵动岛"}</button>
+                <button className="music-bg-mode" {...(orbOff ? { "data-on": "" } : {})} onClick={() => saveMusicFloatSettings({ orbOff: !orbOff })}>{orbOff ? "悬浮球：已隐藏" : "隐藏悬浮球"}</button>
             </div>
         </div>
     );

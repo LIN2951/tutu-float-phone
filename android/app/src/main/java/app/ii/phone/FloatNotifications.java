@@ -13,6 +13,8 @@ import android.service.notification.StatusBarNotification;
 import android.util.Base64;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.app.Person;
+import androidx.core.graphics.drawable.IconCompat;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -35,25 +37,49 @@ final class FloatNotifications {
 
     static void show(Context context, String sessionId, String title, String body, String avatar) {
         createChannel(context);
-        int id=NEXT.incrementAndGet();
+        // One notification per chat: new messages pile up inside it like a chat thread, instead of a stack of rows.
+        int id=(sessionId==null?"":sessionId).hashCode();
         // The data URI keeps each chat's PendingIntent distinct.
         Intent open=new Intent(context, MainActivity.class).setData(Uri.parse("float://chat/"+Uri.encode(sessionId)))
             .putExtra(EXTRA_SESSION, sessionId).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        Intent read=new Intent(context, FloatNotificationReceiver.class).setData(Uri.parse("float://read/"+Uri.encode(sessionId)))
-            .putExtra(EXTRA_SESSION, sessionId);
         int flags=PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        Bitmap icon=roundAvatar(avatar);
+        Person.Builder personBuilder=new Person.Builder().setName(title==null||title.isEmpty()?"消息":title);
+        if (icon!=null) personBuilder.setIcon(IconCompat.createWithBitmap(icon));
+        Person sender=personBuilder.build();
+        long now=System.currentTimeMillis();
+        NotificationCompat.MessagingStyle style=null;
+        if (Build.VERSION.SDK_INT>=23) {
+            try {
+                for (StatusBarNotification item : context.getSystemService(NotificationManager.class).getActiveNotifications()) {
+                    if (item.getId()==id && sessionId.equals(item.getTag())) {
+                        style=NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(item.getNotification());
+                        break;
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        if (style==null) style=new NotificationCompat.MessagingStyle(sender);
+        style.addMessage(body, now, sender);
+        // Keep the thread short: the latest messages are what matters.
+        java.util.List<NotificationCompat.MessagingStyle.Message> history=style.getMessages();
+        if (history.size()>6) {
+            NotificationCompat.MessagingStyle trimmed=new NotificationCompat.MessagingStyle(sender);
+            for (NotificationCompat.MessagingStyle.Message m : history.subList(history.size()-6, history.size())) trimmed.addMessage(m);
+            style=trimmed;
+        }
         NotificationCompat.Builder builder=new NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_stat_message)
+            .setColor(0xFF3A3A3F)
+            .setStyle(style)
             .setContentTitle(title).setContentText(body)
-            .setStyle(new NotificationCompat.BigTextStyle().bigText(body))
             .setContentIntent(PendingIntent.getActivity(context, 0, open, flags))
-            .addAction(0, "标为已读", PendingIntent.getBroadcast(context, 0, read, flags))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(Notification.DEFAULT_ALL)
-            .setWhen(System.currentTimeMillis()).setShowWhen(true)
+            .setOnlyAlertOnce(false)
+            .setWhen(now).setShowWhen(true)
             .setAutoCancel(true);
-        Bitmap icon=roundAvatar(avatar);
         if (icon!=null) builder.setLargeIcon(icon);
         try { NotificationManagerCompat.from(context).notify(sessionId, id, builder.build()); }
         catch (SecurityException denied) { android.util.Log.w("FloatNotifications", "permission", denied); }

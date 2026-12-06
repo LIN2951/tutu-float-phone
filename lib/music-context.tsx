@@ -577,21 +577,29 @@ export function MusicProvider({ children }: { children: ReactNode }) {
         try{
             if(musicSource(track)==='qq'||track.id.startsWith("netease_")){
                 const qq=musicSource(track)==='qq',nid=Number(track.id.slice(8));
-                const info=await (qq?qqPlayInfo(track.platformId||track.id.slice(3),track):getNeteasePlayInfo(nid)).catch(error=>({url:"",preview:false,reason:error instanceof Error?error.message:String(error)}));
+                const info=await (qq?qqPlayInfo(track.platformId||track.id.slice(3),track):neteaseInfo(track.id).then(i=>({url:i.url||"",preview:i.trial,reason:i.reason}))).catch(error=>({url:"",preview:false,reason:error instanceof Error?error.message:String(error)}));
                 if(stale())return {ok:false,message:"播放请求已切换"};
-                const preview='trial' in info?info.trial:info.preview;
+                const preview=!!('trial' in info?info.trial:info.preview);
                 if(!info.url||preview){
                     const alternate=await fallback(!!info.url);
                     if(stale())return {ok:false,message:"播放请求已切换"};
                     if(alternate)return playMatched(alternate,request,options,expectedSource);
                 }
                 if(!info.url)return {ok:false,message:info.reason||"没有找到可播放的音乐"};
-                const lyrics=qq?await qqLyrics(track.platformId||track.id.slice(3),track).catch(()=>({lyrics:track.lyrics||'',translatedLyrics:track.translatedLyrics||''})):await getNeteaseLyricsInfo(nid);
-                const detail=qq?null:await getNeteaseSongDetail(nid).catch(()=>null);
-                if(stale())return {ok:false,message:"播放请求已切换"};
-                const resolvedTrack:MusicTrack={...track,...lyrics,title:detail?.name||track.title,artist:detail?.artists||track.artist,coverUrl:detail?.coverUrl||track.coverUrl,preview};
+                // Start the song as soon as its link is ready; lyrics and details fill in afterwards.
+                const lyricsTask=qq?qqLyrics(track.platformId||track.id.slice(3),track).catch(()=>({lyrics:track.lyrics||'',translatedLyrics:track.translatedLyrics||''})):(track.lyrics&&track.translatedLyrics!==undefined?Promise.resolve({lyrics:track.lyrics,translatedLyrics:track.translatedLyrics}):getNeteaseLyricsInfo(nid).catch(()=>({lyrics:track.lyrics||'',translatedLyrics:track.translatedLyrics||''})));
+                const detailTask=qq?Promise.resolve(null):getNeteaseSongDetail(nid).catch(()=>null);
+                const resolvedTrack:MusicTrack={...track,preview};
                 setQueueRaw(prev=>prev.some(t=>t.id===resolvedTrack.id)?prev:[resolvedTrack,...prev].slice(0,QUEUE_MAX_SIZE));
                 playUrl(info.url,resolvedTrack,options);
+                const played=requestRef.current;
+                void Promise.all([lyricsTask,detailTask]).then(([lyrics,detail])=>{
+                    if(requestRef.current!==played||activeTrackRef.current?.id!==track.id)return;
+                    const merged:MusicTrack={...resolvedTrack,...lyrics,title:detail?.name||resolvedTrack.title,artist:detail?.artists||resolvedTrack.artist,coverUrl:detail?.coverUrl||resolvedTrack.coverUrl};
+                    activeTrackRef.current=merged;
+                    showTrack(merged);
+                    setQueueRaw(prev=>prev.map(t=>t.id===merged.id?merged:t));
+                }).catch(()=>undefined);
                 return {ok:true,message:preview?"当前播放试听片段":`正在播放「${resolvedTrack.title}」`,track:resolvedTrack};
             }
             await loadAndPlay(track,options);
@@ -599,7 +607,7 @@ export function MusicProvider({ children }: { children: ReactNode }) {
             setQueueRaw(prev=>prev.some(t=>t.id===track.id)?prev:[track,...prev].slice(0,QUEUE_MAX_SIZE));
             return {ok:true,message:`正在播放「${track.title}」`,track};
         }catch(error){return {ok:false,message:error instanceof Error?error.message:String(error)};}
-    },[loadAndPlay,playUrl,playMatched]);
+    },[loadAndPlay,playUrl,playMatched,neteaseInfo,showTrack]);
 
     const playByQuery=useCallback(async(query:string,artist?:string)=>{
         const request=++resolveRequestRef.current;

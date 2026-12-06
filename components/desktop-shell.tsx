@@ -1061,6 +1061,18 @@ function useMobileCaretKeyboardLift() {
       applyLift(0);
     };
 
+    // Coming back from the background with a field still focused makes the IME re-open and the
+    // layout jump. Drop focus when leaving so the return is clean.
+    const handleVisibility = () => {
+      if (document.visibilityState !== "hidden") return;
+      window.clearTimeout(settle);
+      const active = document.activeElement;
+      if (isKeyboardEditableElement(active)) (active as HTMLElement).blur();
+      focusedElement = null;
+      applyLift(0);
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
     const handleCaretMove = () => {
       if (focusedElement) requestUpdate();
     };
@@ -1072,8 +1084,12 @@ function useMobileCaretKeyboardLift() {
     document.addEventListener("focusin", handleFocusIn);
     document.addEventListener("focusout", handleFocusOut);
     document.addEventListener("click", handleCaretMove, true);
-    document.addEventListener("keyup", handleCaretMove, true);
-    document.addEventListener("input", handleCaretMove, true);
+    // Typing never needs a re-measure on Android (the window already shrinks for the keyboard);
+    // measuring the caret on every key forces a layout and makes fast typing stutter.
+    if (!settleMs) {
+      document.addEventListener("keyup", handleCaretMove, true);
+      document.addEventListener("input", handleCaretMove, true);
+    }
     viewport?.addEventListener("resize", handleViewportChange);
     viewport?.addEventListener("scroll", handleViewportChange);
 
@@ -1085,6 +1101,7 @@ function useMobileCaretKeyboardLift() {
       document.removeEventListener("click", handleCaretMove, true);
       document.removeEventListener("keyup", handleCaretMove, true);
       document.removeEventListener("input", handleCaretMove, true);
+      document.removeEventListener("visibilitychange", handleVisibility);
       viewport?.removeEventListener("resize", handleViewportChange);
       viewport?.removeEventListener("scroll", handleViewportChange);
       root.style.removeProperty("--mobile-keyboard-lift");

@@ -5,7 +5,7 @@ import { Volume2, VolumeX } from "lucide-react";
 import { useMusicPlayerOptional } from "@/lib/music-context";
 import { getMusicControlBridge } from "@/lib/music-control-bridge";
 import { useListenSessions } from "@/lib/together-listening";
-import { toggleDesktopLyrics, useMusicFloatSettings } from "@/lib/music-float-settings";
+import { saveMusicFloatSettings, toggleDesktopLyrics, useMusicFloatSettings } from "@/lib/music-float-settings";
 import { useTrackLike } from "@/lib/music-like";
 import { CloseIcon, HeartIcon } from "./music-icons";
 
@@ -17,7 +17,7 @@ const SEEK_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "E
 
 export default function MusicIsland({ onOpen }: { onOpen: () => void }) {
     const player = useMusicPlayerOptional();
-    const { mode, theme } = useMusicFloatSettings();
+    const { mode, theme, islandOff } = useMusicFloatSettings();
     const { liked, toggle, message } = useTrackLike();
     const together = useListenSessions().some(s => !s.endedAt);
     const [expanded, setExpanded] = useState(false);
@@ -47,7 +47,7 @@ export default function MusicIsland({ onOpen }: { onOpen: () => void }) {
         return () => { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", escape); };
     }, [expanded]);
 
-    if (!player || !track || mode !== "island" || player.floatDismissed) return <span className="status-island" aria-label="灵动岛" />;
+    if (!player || !track || mode !== "island" || islandOff || player.floatDismissed) return <span className="status-island" aria-label="灵动岛" />;
     const duration = Number.isFinite(player.duration) && player.duration > 0 ? player.duration
         : Number.isFinite(track.duration) && track.duration > 0 ? track.duration : 0;
     const position = Math.max(0, Math.min(duration || 0, draft ?? (Number.isFinite(player.currentTime) ? player.currentTime : 0)));
@@ -76,6 +76,7 @@ export default function MusicIsland({ onOpen }: { onOpen: () => void }) {
                 <button className="music-island-art" onClick={onOpen} aria-label="打开音乐播放器">{track.coverUrl ? <img src={track.coverUrl} alt="专辑封面" /> : "♫"}</button>
                 <button className="music-island-title" onClick={onOpen}><strong>{track.title}</strong><small>{together ? "一起听 · " : ""}{track.artist || "未知歌手"}</small></button>
                 <button className="music-island-collapse" onClick={() => setExpanded(false)} aria-label="收起音乐播放控制" aria-expanded={true}>{wave}</button>
+                <button className="music-island-hide" onClick={() => saveMusicFloatSettings({ islandOff: true })} aria-label="隐藏灵动岛（不影响播放）">隐藏</button>
                 <button className="music-island-stop" onClick={() => { player.stop(); player.dismissFloat(); }} aria-label="停止播放"><CloseIcon /></button>
             </div>
             <div className="music-island-timeline">

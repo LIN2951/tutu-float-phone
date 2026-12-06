@@ -32,6 +32,7 @@ import { chatContactDisplayName, chatPokeDisplayName } from "@/lib/communication
 import { chooseBusyResumeAt, clearBusyHoldPending, getActiveCalendarBusy, loadBusyHoldPending, saveBusyHoldPending } from "@/lib/chat-busy-hold";
 
 import { forwardRef, Fragment, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { getCachedChatImage, preloadChatImage } from "@/lib/chat-wallpaper-cache";
 import { ChatSession, ChatMessage, CHAT_APP_SETTINGS_UPDATED_EVENT, CHAT_INITIAL_VISIBLE_MESSAGE_COUNT, CHAT_LOAD_MORE_MESSAGE_COUNT, CHAT_REQUEST_REPLY_EVENT, loadChatAppSettings, loadChatMessages, loadChatContacts, loadChatSessions, saveChatSessions, pushChatMessage, updateChatMessage, deleteChatMessage, deleteChatMessagesFrom, deleteChatMessagesByIds, retractChatMessage, editChatMessage, updateMessageMediaData, replaceResponseBatchWithParts, replaceGroupResponseRound, isReadingDiscussMessage, isSystemInstructionMessage, createResponseBatchId, createResponseRoundId, getLatestStateValues, getLatestCharacterStateValues, compareChatMessages, isSessionStreamingEnabled, resolveChatBackgroundImage, resolveChatUserAvatar } from "@/lib/chat-storage";
 import { cleanStreamText, splitStreamPreviewSegments, stripLiteralTexts, stripXmlTagBlocks } from "@/lib/stream-preview";
 import type { StateValue } from "@/lib/chat-storage";
@@ -830,6 +831,11 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
     const resetTextareaHeight = () => {
         if (textareaRef.current) textareaRef.current.style.height = "auto";
     };
+    // Tapping send must not steal focus from the textarea: losing it hides the keyboard,
+    // which resizes the page right as the message goes out (the lag and the jump).
+    const keepInputFocus = (event: React.PointerEvent) => {
+        if (document.activeElement === textareaRef.current) event.preventDefault();
+    };
 
     const appendText = useCallback((text: string, options?: { focus?: boolean }) => {
         setInputText(prev => prev + text);
@@ -874,7 +880,8 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
         [isGroup, stickerCharacterIds, characterId],
     );
     const suggestEnabled = !memberInputLocked && !panelOpen && !suggestClosed && inputText.trim().length > 0;
-    const plusMenuItems = [
+    // Built only while the menu is open: typing re-renders this bar on every key.
+    const buildPlusMenuItems = () => [
         ...(onToggleFaceToFace?[{icon:<Users size={22} strokeWidth={1.5} color={faceToFaceEnabled?"#F3CA52":"var(--c-text)"}/>,label:"线上走线下",active:!!faceToFaceEnabled,onClick:onToggleFaceToFace}]:[]),
         ...(!isGroup ? [{icon: <Users size={22} strokeWidth={1.5}/>, label: "推荐好友名片", onClick: () => onOpenRichModal("recommend_contact")}] : []),
         ...(!isGroup&&characterId?[{icon:<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--c-text)" strokeWidth="1.5"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/></svg>,label:"让TA查手机",onClick:()=>window.dispatchEvent(new CustomEvent('reverse-invite',{detail:{owner:characterId}}))}]:[]),
@@ -898,6 +905,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
             onClick: () => onOpenCustomPlusAction(action),
         })),
     ];
+    const plusMenuItems = showPlusMenu ? buildPlusMenuItems() : [];
 
     return (
         <div className="chat-input-bar chat-room-main-pane flex flex-col" data-ui="input" data-face-to-face-active={faceToFaceEnabled && !isSpectator ? "true" : undefined} data-reverse-control={reverseControl?.paused?"true":undefined}>
@@ -973,6 +981,9 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                     }
                 }}
                 enterKeyHint={enterToSendEnabled ? "send" : "enter"}
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
                 className="chat-input-textarea"
                 disabled={textInputDisabled}
                 readOnly={!!reverseControl&&!reverseControl.paused}
@@ -1006,6 +1017,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                 </button>
                 <button
                     onClick={handleSubmit}
+                    onPointerDown={keepInputFocus}
                     disabled={!isGenerating && !inputText.trim()}
                     style={textInputDisabled && !isGenerating ? { opacity: 0.35 } : undefined}
                     className="ui-bare-btn text-[var(--c-text)]"
@@ -1024,6 +1036,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                 </button>
                 {!isGenerating && (
                     <button
+                        onPointerDown={keepInputFocus}
                         className="ui-bare-btn text-[var(--c-text)]"
                         title={isSpectator && inputText.trim() ? "用这条导演指令生成下一轮" : (!memberInputLocked && inputText.trim() ? "发送输入框内容并触发回复" : "触发 AI 主动回复")}
                         onClick={() => {
@@ -1454,8 +1467,8 @@ export function ChatRoom({ session, onBack, onDeleted, active = true }: ChatRoom
         () => loadChatAppSettings().globalChatCustomCSS || "",
         [chatAppSettingsRevision],
     );
-    const [bgImageResolved, setBgImageResolved] = useState<string | null>(null);
-    const [bgLoading, setBgLoading] = useState(!!effectiveBackgroundImage);
+    const [bgImageResolved, setBgImageResolved] = useState<string | null>(() => getCachedChatImage(effectiveBackgroundImage));
+    const [bgLoading, setBgLoading] = useState(() => !!effectiveBackgroundImage && !getCachedChatImage(effectiveBackgroundImage));
 
     const wrapperRef = useRef<HTMLDivElement>(null);
 
@@ -1466,16 +1479,15 @@ export function ChatRoom({ session, onBack, onDeleted, active = true }: ChatRoom
             setBgLoading(false);
             return;
         }
-        if (/^(data:|https?:)/i.test(effectiveBackgroundImage)) {
-            setBgImageResolved(effectiveBackgroundImage);
+        const known = getCachedChatImage(effectiveBackgroundImage);
+        if (known) {
+            setBgImageResolved(known);
             setBgLoading(false);
             return;
         }
         setBgLoading(true);
-        void import("@/lib/chat-asset-storage")
-            .then(({ getChatImageFromIndexedDB }) => getChatImageFromIndexedDB(effectiveBackgroundImage))
+        void preloadChatImage(effectiveBackgroundImage)
             .then(dataUrl => { if (!cancelled) setBgImageResolved(dataUrl || null); })
-            .catch(() => { if (!cancelled) setBgImageResolved(null); })
             .finally(() => { if (!cancelled) setBgLoading(false); });
         return () => { cancelled = true; };
     }, [effectiveBackgroundImage]);

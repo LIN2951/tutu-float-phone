@@ -4,7 +4,7 @@ import { kvGet, kvSet, registerKvMigration } from "./kv-db";
 
 export type MusicFloatMode = "island" | "orb";
 export type MusicFloatTheme = "black" | "white";
-export type MusicFloatSettings = { mode: MusicFloatMode; theme: MusicFloatTheme };
+export type MusicFloatSettings = { mode: MusicFloatMode; theme: MusicFloatTheme; islandOff: boolean; orbOff: boolean };
 export type DesktopLyricsState = { visible: boolean; locked: boolean };
 
 const KEY = "music-float-settings-v1";
@@ -15,9 +15,9 @@ const LYRICS_EVENT = "music-desktop-lyrics-change";
 export function loadMusicFloatSettings(): MusicFloatSettings {
     try {
         const parsed = JSON.parse(kvGet(KEY) || "{}") as Partial<MusicFloatSettings>;
-        return { mode: parsed.mode === "orb" ? "orb" : "island", theme: parsed.theme === "white" ? "white" : "black" };
+        return { mode: parsed.mode === "orb" ? "orb" : "island", theme: parsed.theme === "white" ? "white" : "black", islandOff: parsed.islandOff === true, orbOff: parsed.orbOff === true };
     } catch {
-        return { mode: "island", theme: "black" };
+        return { mode: "island", theme: "black", islandOff: false, orbOff: false };
     }
 }
 

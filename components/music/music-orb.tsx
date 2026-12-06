@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useMusicPlayerOptional } from "@/lib/music-context";
-import { toggleDesktopLyrics, useMusicFloatSettings } from "@/lib/music-float-settings";
+import { saveMusicFloatSettings, toggleDesktopLyrics, useMusicFloatSettings } from "@/lib/music-float-settings";
 import { useTrackLike } from "@/lib/music-like";
 import { CloseIcon, HeartIcon, NextIcon, PlayIcon, PrevIcon } from "./music-icons";
 
@@ -11,7 +11,7 @@ const TUCK_AFTER_MS = 2800;
 
 /** Draggable floating ball with an inward-opening card. */
 export default function MusicOrb({ hidden, islandHidden, onOpen }: { hidden?: boolean; islandHidden?: boolean; onOpen: () => void }) {
-    const { mode, theme } = useMusicFloatSettings();
+    const { mode, theme, orbOff } = useMusicFloatSettings();
     const player = useMusicPlayerOptional();
     const track = player?.currentTrack;
     // The island lives in the status bar. When that bar is not shown (the default theme hides
@@ -21,7 +21,7 @@ export default function MusicOrb({ hidden, islandHidden, onOpen }: { hidden?: bo
         const bar = document.querySelector(".phone-status-bar");
         setBarVisible(!bar || getComputedStyle(bar).display !== "none");
     }, [track?.id, mode]);
-    if ((mode !== "orb" && !islandHidden && barVisible) || !player || !track || hidden || player.floatDismissed) return null;
+    if (orbOff || (mode !== "orb" && !islandHidden && barVisible) || !player || !track || hidden || player.floatDismissed) return null;
     return <OrbControls theme={theme} onOpen={onOpen} />;
 }
 
@@ -104,6 +104,7 @@ function OrbControls({ theme, onOpen }: { theme: string; onOpen: () => void }) {
             <div className="music-orb-head">
                 <button type="button" className="music-orb-art" onClick={onOpen} aria-label="打开音乐播放器">{track.coverUrl ? <img src={track.coverUrl} alt="" /> : "♫"}</button>
                 <button type="button" className="music-orb-title" onClick={onOpen}><strong>{track.title}</strong><small>{message || track.artist || "未知歌手"}</small></button>
+                <button type="button" className="music-orb-hide" onClick={() => saveMusicFloatSettings({ orbOff: true })} aria-label="隐藏悬浮球（不影响播放）">隐藏</button>
                 <button type="button" className="music-orb-close" onClick={() => { player.stop(); player.dismissFloat(); }} aria-label="停止播放并关闭悬浮球"><CloseIcon /></button>
             </div>
             <input className="music-orb-seek" type="range" min="0" max={duration || 1} step="0.5" value={Math.min(player.currentTime, duration || 1)}

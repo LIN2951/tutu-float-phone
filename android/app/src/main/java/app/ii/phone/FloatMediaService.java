@@ -104,8 +104,8 @@ public class FloatMediaService extends Service {
                     try (InputStream in=connection.getInputStream()) { bitmap=BitmapFactory.decodeStream(in); }
                     finally { connection.disconnect(); }
                 }
-                if (bitmap!=null && Math.max(bitmap.getWidth(), bitmap.getHeight())>512) {
-                    float scale=512f/Math.max(bitmap.getWidth(), bitmap.getHeight());
+                if (bitmap!=null && Math.max(bitmap.getWidth(), bitmap.getHeight())>300) {
+                    float scale=300f/Math.max(bitmap.getWidth(), bitmap.getHeight());
                     bitmap=Bitmap.createScaledBitmap(bitmap, Math.round(bitmap.getWidth()*scale), Math.round(bitmap.getHeight()*scale), true);
                 }
             } catch (Exception | OutOfMemoryError error) { android.util.Log.w("FloatMedia", "cover", error); }
@@ -126,22 +126,22 @@ public class FloatMediaService extends Service {
 
     @SuppressWarnings("deprecation")
     private void publish() {
+        Bitmap art=cover;
         MediaMetadata.Builder metadata=new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, title)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, artist)
-            .putLong(MediaMetadata.METADATA_KEY_DURATION, (long)(duration*1000));
-        if (cover!=null) metadata.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, cover);
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, artist);
+        // No duration and no seek action: the card drops its progress bar and stays slim.
+        if (art!=null) metadata.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, art);
         session.setMetadata(metadata.build());
 
         int likeIcon=liked ? R.drawable.ic_media_liked : R.drawable.ic_media_like;
         String likeLabel=liked ? "取消喜欢" : "喜欢";
         session.setPlaybackState(new PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE
-                | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_SEEK_TO | PlaybackState.ACTION_STOP)
+                | PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS | PlaybackState.ACTION_STOP)
             .setState(playing ? PlaybackState.STATE_PLAYING : PlaybackState.STATE_PAUSED, (long)(position*1000), playing ? 1f : 0f)
             // Android 13+ draws its buttons from the playback state, not the notification actions.
             .addCustomAction(new PlaybackState.CustomAction.Builder("like", likeLabel, likeIcon).build())
-            .addCustomAction(new PlaybackState.CustomAction.Builder("close", "关闭", R.drawable.ic_media_close).build())
             .build());
 
         Intent open=new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -154,7 +154,6 @@ public class FloatMediaService extends Service {
             .addAction(action(android.R.drawable.ic_media_previous, "上一首", "prev", 2))
             .addAction(playing ? action(android.R.drawable.ic_media_pause, "暂停", "pause", 3) : action(android.R.drawable.ic_media_play, "播放", "play", 4))
             .addAction(action(android.R.drawable.ic_media_next, "下一首", "next", 5))
-            .addAction(action(R.drawable.ic_media_close, "关闭", "close", 6))
             .setStyle(new Notification.MediaStyle().setMediaSession(session.getSessionToken()).setShowActionsInCompactView(1, 2, 3));
         Notification notification=builder.build();
         if (Build.VERSION.SDK_INT>=29) startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);

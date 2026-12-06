@@ -11,7 +11,8 @@ import { MomentsFeed } from "./moments-feed";
 import { ChatRoom } from "./chat-room";
 import { MascotChatRoom } from "./mascot-chat-room";
 import { UserProfilePanel } from "./user-profile-panel";
-import { ChatSession, loadChatSessions, pushChatMessage, hydrateChatStorage, markChatSessionRead, setActiveChatSessionId } from "@/lib/chat-storage";
+import { ChatSession, loadChatSessions, pushChatMessage, hydrateChatStorage, markChatSessionRead, setActiveChatSessionId, resolveChatBackgroundImage } from "@/lib/chat-storage";
+import { preloadChatImage } from "@/lib/chat-wallpaper-cache";
 import { notifyMascotPageContext } from "@/lib/mascot-events";
 import { loadCharacters } from "@/lib/character-storage";
 import { SessionCustomCSS } from "@/components/ui/session-custom-css";
@@ -84,6 +85,12 @@ export const PhoneChatApp = memo(function PhoneChatApp({ onClose, initialSession
             setNightMode(loadChatNightMode());
             setDbLoadError(false);
             setDbReady(true);
+            // Warm every chat wallpaper now, so opening a room never shows a blank frame.
+            const warm = () => {
+                for (const sess of loadChatSessions()) void preloadChatImage(resolveChatBackgroundImage(sess));
+            };
+            const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+            if (idle) idle(warm, { timeout: 1500 }); else window.setTimeout(warm, 200);
             // Resolve initial session after hydration
             if (initialSessionId) {
                 const s = loadChatSessions().find(s => s.id === initialSessionId);
@@ -407,7 +414,7 @@ export const PhoneChatApp = memo(function PhoneChatApp({ onClose, initialSession
             </nav>
 
             {/* Chat Rooms — all visited sessions stay mounted, only active one is visible */}
-            {[...visitedSessions.values()].map(sess => (
+            {(activeSession && !visitedSessions.has(activeSession.id) ? [...visitedSessions.values(), activeSession] : [...visitedSessions.values()]).map(sess => (
                 <div key={sess.id} style={{ display: activeSession?.id === sess.id ? undefined : 'none' }} className="chat-room-layer absolute inset-0">
                         <ChatRoom
                             session={sess}
