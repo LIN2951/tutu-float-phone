@@ -244,9 +244,9 @@ function safeParse<T>(raw: string | null): T[] {
 
 // ── Async persistence helpers (fire-and-forget) ──
 
-export function dbPutMessage(msg: ChatMessage): void {
+export function dbPutMessage(msg: ChatMessage, onCommitted?:()=>void): void {
     pendingMessages.set(msg.id,msg);
-    chatDb.messages.put(msg).then(()=>{if(pendingMessages.get(msg.id)===msg)pendingMessages.delete(msg.id);}).catch(err => { console.warn("[ChatDB] put message failed:",err);reportStorageFailure(err); });
+    chatDb.messages.put(msg).then(()=>{if(pendingMessages.get(msg.id)===msg)pendingMessages.delete(msg.id);onCommitted?.();}).catch(err => { console.warn("[ChatDB] put message failed:",err);reportStorageFailure(err); });
     mirrorRecoveryWrite(async () => { const db = new Dexie(CHAT_RECOVERY_DB); db.version(2).stores({ snapshots: "id, createdAt", messages: "id, sessionId, createdAt", sessions: "id, contactId", contacts: "id, characterId" }); try { await db.table("messages").put(msg); } finally { db.close(); } });
 }
 

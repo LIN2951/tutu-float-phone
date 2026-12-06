@@ -47,6 +47,9 @@ import {
     sortScheduleItems,
 } from "./calendar-utils";
 import { getMusicControlBridge } from "./music-control-bridge";
+import {musicSource} from "./qq-music-service";
+import {loadPhoneMusic} from "./music-phone-collection";
+
 import { activeListenSession, canCharacterChangeListenTrack, creditCharacterListenTrack, endListenSession, markNextListenTrackAsCharacter, recordListenEntry, startListenSession } from "./together-listening";
 import { loadAllTracks, type MusicTrack } from "./music-storage";
 import {
@@ -132,6 +135,7 @@ export type ToolResult = {
 
 import { extractBase64Blocks, storeMediaBase64, storeMediaBlob, detectMediaType, MEDIA_STORE_PROTOCOL } from "./media-cache-storage";
 
+const musicToolSearchTracks = new Map<string, MusicTrack>();
 const MAX_RESULT_LENGTH = 2000;
 const PROXY_URL = "/api/tool-proxy";
 
@@ -2168,11 +2172,16 @@ async function executeMusicSearchTool(args: Record<string, unknown>): Promise<To
     if (!query) return { name: "搜索音乐", success: false, error: "缺少搜索关键词 query" };
     const limit = clampToolInteger(args.limit, 1, 20, 10);
     const results = await unifiedSearch(query);
+    for (const result of results) {
+        const track = result.qqTrack || result.localTrack || (result.neteaseResult ? neteaseResultToTrack(result.neteaseResult) : null);
+        if (track) musicToolSearchTracks.set(track.id, track);
+    }
+    while (musicToolSearchTracks.size > 200) musicToolSearchTracks.delete(musicToolSearchTracks.keys().next().value!);
     return musicToolSuccess("搜索音乐", {
         query,
         results: results.slice(0, limit).map(result => ({
             source: result.source,
-            songId: result.source === "local" ? result.localTrack?.id : result.neteaseResult?.id,
+            songId: result.qqTrack?.id || result.localTrack?.id || result.neteaseResult?.id,
             title: result.title,
             artist: result.artist,
         })),
@@ -2194,7 +2203,7 @@ async function executeMusicPlayTool(args: Record<string, unknown>, context?: Too
         const track = await resolveMusicTrackById(source, songId);
         if (!track) return { name: "播放音乐", success: false, error: "没有找到指定歌曲" };
         if (fromParticipant) markNextListenTrackAsCharacter();
-        const played = await bridge.playTrack(track);
+        const played = await bridge.playTrack(track, {allowFallback: true});
         if (played.ok && played.track && fromParticipant) creditCharacterListenTrack(played.track);
         return musicToolSuccess("播放音乐", played, {
             continueConversation: false,
@@ -2205,7 +2214,8 @@ async function executeMusicPlayTool(args: Record<string, unknown>, context?: Too
 
     if (!query) return { name: "播放音乐", success: false, error: "缺少 query 或 songId" };
     if (fromParticipant) markNextListenTrackAsCharacter();
-    const played = await bridge.playByQuery(query);
+    const artist = cleanToolString(args.artist ?? args.singer, 120);
+    const played = await bridge.playByQuery(query, artist || undefined);
     if (played.ok && played.track && fromParticipant) creditCharacterListenTrack(played.track);
     return musicToolSuccess("播放音乐", played, {
         continueConversation: false,
@@ -2238,7 +2248,7 @@ async function executeMusicQueueTool(args: Record<string, unknown>, context?: To
         if (track) tracks = [track];
     } else if (query) {
         const results = await unifiedSearch(query);
-        tracks = results.slice(0, limit).map(result => result.source === "local" && result.localTrack ? result.localTrack : result.neteaseResult ? neteaseResultToTrack(result.neteaseResult) : null).filter(Boolean) as MusicTrack[];
+        tracks = results.slice(0, limit).map(result => result.qqTrack || result.localTrack || (result.neteaseResult ? neteaseResultToTrack(result.neteaseResult) : null)).filter(Boolean) as MusicTrack[];
     }
 
     if (tracks.length === 0) return { name: "加入播放列表", success: false, error: "没有找到可加入播放列表的歌曲" };
@@ -2316,6 +2326,12 @@ async function resolveMusicTrackById(source: string, songId: unknown): Promise<M
     const rawId = String(songId).trim();
     if (!rawId) return null;
     const normalizedSource = source.toLowerCase();
+    if (normalizedSource === "qq" || rawId.startsWith("qq_")) {
+        const id = rawId.startsWith("qq_") ? rawId : `qq_${rawId}`;
+        const state = getMusicControlBridge()?.getState();
+        return musicToolSearchTracks.get(id) || [state?.currentTrack, ...(state?.queue || []), ...loadPhoneMusic(), ...await loadAllTracks()]
+            .find((t): t is MusicTrack => !!t && t.id === id) || null;
+    }
     if (normalizedSource === "local" || rawId.startsWith("trk_")) {
         const tracks = await loadAllTracks();
         return tracks.find(track => track.id === rawId) || null;
@@ -2353,7 +2369,7 @@ function neteaseResultToTrack(result: NeteaseSearchResult): MusicTrack {
 
 function formatMusicTrackForTool(track: MusicTrack): Record<string, unknown> {
     return {
-        source: track.id.startsWith("netease_") ? "netease" : "local",
+        source: musicSource(track),
         songId: track.id,
         title: track.title,
         artist: track.artist,
@@ -4124,3 +4140,4 @@ export function formatToolResults(results: ToolResult[]): string {
     }).join("\n");
     return `以下是系统处理结果：\n${items}\n请基于以上结果，继续以角色身份回复用户。不要重复你之前已经说过的内容，不要再次执行相同的动作。`;
 }
+

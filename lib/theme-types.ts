@@ -30,6 +30,7 @@ export type IconSkinScheme = {
    ═══════════════════════════════════════════ */
 export type ThemeProfile = {
   version: 2;
+  nightAppearance?: ThemeAppearance;
   name: string;
   // 壁纸
   wallpaperAssetId: string | null;
@@ -270,6 +271,27 @@ function dedupeById<T extends { id: string }>(items: T[]): T[] {
   return result;
 }
 
+export type ThemeAppearance = Pick<ThemeProfile, "wallpaperAssetId" | "wallpaperBlur" | "wallpaperOpacity" | "wallpaperScale" | "wallpaperX" | "wallpaperY" | "iconSkins" | "iconSchemes" | "activeIconSchemeId" | "dockSkinAssetId" | "fontAssetId" | "fontFamily" | "cssOverrides" | "globalCustomCSS" | "enableGlobalShadows" | "enableGlobalBorder" | "globalBorderColor">;
+
+export function captureThemeAppearance(profile: ThemeProfile): ThemeAppearance {
+  const { cssOverrides, wallpaperAssetId, wallpaperBlur, wallpaperOpacity, wallpaperScale, wallpaperX, wallpaperY, iconSkins, iconSchemes, activeIconSchemeId, dockSkinAssetId, fontAssetId, fontFamily, globalCustomCSS, enableGlobalShadows, enableGlobalBorder, globalBorderColor } = profile;
+  const colors = {...cssOverrides};
+  delete colors["--phone-appearance"];
+  delete colors["--status-bar-top"];
+  delete colors["--status-island-visibility"];
+  delete colors["--desktop-app-icon-scale"];
+  return { wallpaperAssetId, wallpaperBlur, wallpaperOpacity, wallpaperScale, wallpaperX, wallpaperY, iconSkins, iconSchemes, activeIconSchemeId, dockSkinAssetId, fontAssetId, fontFamily, globalCustomCSS, enableGlobalShadows, enableGlobalBorder, globalBorderColor, cssOverrides: colors };
+}
+
+export function resolveThemeAppearance(profile: ThemeProfile, night: boolean): ThemeProfile {
+  if (!night || !profile.nightAppearance) return profile;
+  const cssOverrides = {...profile.nightAppearance.cssOverrides};
+  for (const key of ["--phone-appearance","--status-bar-top","--status-island-visibility","--desktop-app-icon-scale"]) {
+    if (profile.cssOverrides[key] !== undefined) cssOverrides[key] = profile.cssOverrides[key];
+  }
+  return {...profile, ...profile.nightAppearance, cssOverrides};
+}
+
 export function normalizeThemeProfile(raw: unknown): ThemeProfile {
   const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
 
@@ -382,6 +404,10 @@ export function normalizeThemeProfile(raw: unknown): ThemeProfile {
 
   base.updatedAt = typeof source.updatedAt === "string" ? source.updatedAt as string : new Date().toISOString();
 
+  if (source.nightAppearance && typeof source.nightAppearance === "object" && !Array.isArray(source.nightAppearance)) {
+    const night = normalizeThemeProfile({...base, ...source.nightAppearance, nightAppearance: undefined});
+    base.nightAppearance = captureThemeAppearance(night);
+  }
   return base;
 }
 

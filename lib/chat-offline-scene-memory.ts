@@ -62,7 +62,7 @@ async function summarizeOfflineTurns(session: ChatSession, turns: ChatOfflineTur
         const result = await simpleLLMCall(api, [
             { role: "system", content: system },
             { role: "user", content: JSON.stringify(data) },
-        ], {
+        ], {appId:"memory",
             temperature: 0.25,
             max_tokens: maxTokens,
             signal,
@@ -181,3 +181,4 @@ export async function editChatOfflineArchive(session: ChatSession, archive: Chat
     if (archive.memoryTarget !== "short_term") await writeMemory(session, next);
     updateChatOfflineArchive(session.id, next);
 }
+

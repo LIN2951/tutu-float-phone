@@ -38,6 +38,7 @@ import type { StateValue } from "@/lib/chat-storage";
 import { parseStateValues, mergeStateValues } from "@/lib/state-value-parser";
 import { parseAIResponse, type ParsedMessagePart } from "@/lib/rich-message-parser";
 import { isKnownStickerLabel, findStickerByName } from "@/lib/sticker-data";
+import { subscribeChatMessageRefresh } from "@/lib/chat-message-refresh";
 import { findCustomStickerByName } from "@/lib/custom-sticker-storage";
 import { translateReasoningText } from "@/lib/reasoning-translate";
 import { MessageBubble, MediaDetailModal, prewarmStickerCache, BilingualTextBlock, isStandaloneHtmlPreviewContent, normalizeTextBubbleContent, regenerateChatVoice } from "./message-bubble";
@@ -743,6 +744,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
     characterName: string;
     characterId: string;
     stickerCharacterIds?: string[];
+    stickerUserIdentityId?: string;
     isGroup: boolean;
     isSpectator: boolean;
     muteUntilMs: number;
@@ -777,6 +779,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
     characterName,
     characterId,
     stickerCharacterIds,
+    stickerUserIdentityId,
     isGroup,
     isSpectator,
     muteUntilMs,
@@ -936,6 +939,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                 <StickerSearchSuggest
                     query={inputText}
                     characterIds={suggestCharacterIds}
+                    userIdentityId={stickerUserIdentityId}
                     onSend={(name, url) => {
                         onSendSticker(name, url);
                         setInputText("");
@@ -1079,6 +1083,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                     onSend={onSendSticker}
                     characterId={characterId}
                     characterIds={stickerCharacterIds}
+                    userIdentityId={stickerUserIdentityId}
                 />
             )}
         </div>
@@ -1455,26 +1460,24 @@ export function ChatRoom({ session, onBack, onDeleted, active = true }: ChatRoom
     const wrapperRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
+        let cancelled = false;
         if (!effectiveBackgroundImage) {
             setBgImageResolved(null);
             setBgLoading(false);
             return;
         }
-        if (effectiveBackgroundImage.startsWith("data:") || effectiveBackgroundImage.startsWith("http")) {
+        if (/^(data:|https?:)/i.test(effectiveBackgroundImage)) {
             setBgImageResolved(effectiveBackgroundImage);
             setBgLoading(false);
             return;
         }
-        // It's an ID — load from IndexedDB
         setBgLoading(true);
-        import("@/lib/chat-asset-storage").then(({ getChatImageFromIndexedDB }) => {
-            getChatImageFromIndexedDB(effectiveBackgroundImage).then(dataUrl => {
-                if (dataUrl) {
-                    setBgImageResolved(dataUrl);
-                }
-                setBgLoading(false);
-            });
-        });
+        void import("@/lib/chat-asset-storage")
+            .then(({ getChatImageFromIndexedDB }) => getChatImageFromIndexedDB(effectiveBackgroundImage))
+            .then(dataUrl => { if (!cancelled) setBgImageResolved(dataUrl || null); })
+            .catch(() => { if (!cancelled) setBgImageResolved(null); })
+            .finally(() => { if (!cancelled) setBgLoading(false); });
+        return () => { cancelled = true; };
     }, [effectiveBackgroundImage]);
 
     // Message Actions state
@@ -1695,10 +1698,9 @@ export function ChatRoom({ session, onBack, onDeleted, active = true }: ChatRoom
                 syncMessagesFromStorage();
             }
         };
-        const onCallBoundary=(event:Event)=>{const m=(event as CustomEvent).detail?.message as ChatMessage|undefined;if(m?.sessionId===session.id&&(isCallSysMsg(m)||m.mediaData?.callEvent||m.mediaType==="chat_record"||m.mediaData?.appName==="phone_reconcile"||m.mediaData?.appName==="reverse_phone"))syncMessagesFromStorage();};
-        window.addEventListener("chat-message-pushed",onCallBoundary);
+        const unsubscribe = subscribeChatMessageRefresh(session.id, syncMessagesFromStorage);
         window.addEventListener("chat-messages-updated", onExternalMessageUpdate);
-        return () => {window.removeEventListener("chat-messages-updated", onExternalMessageUpdate);window.removeEventListener("chat-message-pushed",onCallBoundary);};
+        return () => { unsubscribe(); window.removeEventListener("chat-messages-updated", onExternalMessageUpdate); };
     }, [session.id, syncMessagesFromStorage]);
 
     // --- Background generation: reload messages when a bg API call completes ---
@@ -6834,7 +6836,8 @@ export function ChatRoom({ session, onBack, onDeleted, active = true }: ChatRoom
                 ref={chatTextInputRef}
                 characterName={session.isGroup && quotingMessage ? groupMemberName(session, quotingMessage.role === "user" ? GROUP_SELF_KEY : quotingMessage.senderCharacterId || "", quotingMessage.senderCharacterId ? groupCharMap.get(quotingMessage.senderCharacterId) || null : null, quotingMessage.senderName || "群成员") : quoteCharacterName}
                 characterId={session.contactId}
-	                stickerCharacterIds={session.isGroup ? session.participantIds : undefined}
+	                stickerUserIdentityId={userIdentity?.id}
+                stickerCharacterIds={session.isGroup ? session.participantIds : undefined}
 	                isGroup={!!session.isGroup}
 	                isSpectator={!!session.isGroup && !!session.isSpectator}
 	                muteUntilMs={session.isGroup && session.groupMutes?.[GROUP_SELF_KEY] ? new Date(session.groupMutes[GROUP_SELF_KEY]).getTime() : 0}
@@ -7375,3 +7378,6 @@ export function ChatRoom({ session, onBack, onDeleted, active = true }: ChatRoom
         </div >
     );
 }
+
+
+

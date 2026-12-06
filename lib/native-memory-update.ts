@@ -7,7 +7,7 @@ let scheduled = false;
 /** Count committed native events, not previews or repeated renders.
  * Reuses the configured summarization threshold; disabled auto-summary makes no API call.
  */
-export function queueNativeMemoryUpdate(characterIds: string[], source: string, count = 1): void {
+export function queueNativeMemoryUpdate(characterIds: string[], source: string, count = 1, at?: string): void {
   if (typeof window === "undefined" || count < 1 || !isAutomaticMemorySource(source)) return;
   const allowed = loadMemoryConfig().shortTermAllowedSources as Record<string, boolean | undefined> | undefined;
   if (allowed?.[source === "chat_offline" ? "chat" : source] === false) return;
@@ -17,7 +17,7 @@ export function queueNativeMemoryUpdate(characterIds: string[], source: string, 
   scheduled = true;
   queueMicrotask(() => {
     const batch = [...pending]; pending.clear(); scheduled = false;
-    for (const [id, number] of batch) for (let i = 0; i < number; i++) incrementEventCounter(id);
+    for (const [id, number] of batch) for (let i = 0; i < number; i++) incrementEventCounter(id,at);
     if (!loadMemoryConfig().autoSummarizeEnabled) return;
     void import("./memory-summarizer").then(async ({maybeRunSummarization}) => {
       for (const [id] of batch) {

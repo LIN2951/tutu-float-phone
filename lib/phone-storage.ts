@@ -45,7 +45,7 @@ export function loadPhoneState(): PhoneState {
     const raw = kvGet(PHONE_KEY);
     if (!raw) return empty();
     const parsed = JSON.parse(raw) as Partial<PhoneState>;
-    return { version: 1, ringtoneEnabled: parsed.ringtoneEnabled !== false, calls: Array.isArray(parsed.calls) ? parsed.calls : [], ringtoneUrl: typeof parsed.ringtoneUrl === "string" && parsed.ringtoneUrl.trim() ? parsed.ringtoneUrl : DEFAULT_PHONE_RINGTONE };
+    return { version: 1, ringtoneEnabled: parsed.ringtoneEnabled !== false, calls: Array.isArray(parsed.calls) ? parsed.calls.filter(call => call && typeof call.id === "string").map(call => ({ ...call, transcript: Array.isArray(call.transcript) ? call.transcript.filter(line => line && typeof line.original === "string") : [] })) : [], ringtoneUrl: typeof parsed.ringtoneUrl === "string" && parsed.ringtoneUrl.trim() ? parsed.ringtoneUrl : DEFAULT_PHONE_RINGTONE };
   } catch { return empty(); }
 }
 export function savePhoneState(state: PhoneState): void {

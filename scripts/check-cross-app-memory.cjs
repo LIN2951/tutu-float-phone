@@ -31,9 +31,11 @@ const base={
  './prompt-time':{resolvePromptTimeAware:()=>false,formatPromptEventLabel:t=>`[${t}]`,formatStoredPromptEventContent:t=>t,formatPromptTimestamp:blank},
  './prompt-sanitizer':{stripStateAndInnerForPrompt:t=>t},'./token-counter':token,
 };
+const classification=load('memory-classification');base['./memory-classification']=classification;base['./raw-memory-dialogue']=load('raw-memory-dialogue');
 const recent=load('short-term-assembler',base);
+base['./memory-raw-retention']=load('memory-raw-retention',base);
 const assembler=load('llm-prompt-assembler',{
- ...base,'./memory-raw-retention':load('memory-raw-retention'),'./user-knowledge':{filterUserIdentityForCharacter:x=>x},
+ ...base,'./user-knowledge':{filterUserIdentityForCharacter:x=>x},
  './character-relationship':{fixedRelationshipInstruction:blank},'./relationship-suggestions':{relationshipSuggestionInstruction:blank},
  './media-preferences':{mediaPreferencePrompt:blank},
  './macro-engine':{MacroEngine:class{expand(x){return x}},postProcessTrim:x=>x},
@@ -79,7 +81,7 @@ const wire=messages=>JSON.stringify(provider.buildProviderRequest({apiKey:'test'
  check('Deleting SMS invalidates stale thread summary',smsStore.loadSms().threads.find(t=>t.id===anon.id).summary===undefined);
  anon.blockedByCharacter=true;smsStore.saveSms(state);
  check('Character blocking unknown number records an observation',smsStore.loadSmsProjectionEntries('a').some(e=>e.content.includes('屏蔽了短信号码 222')));
- const services=load('memory-service',{'./memory-storage':{loadMemoryEntriesByType:async(_,kind)=>[{id:kind,characterId:'a',content:'OLD_MEMORY',createdAt:'2026-11-09T00:00:00Z',updatedAt:'2026-11-09T00:00:00Z',metadata:{}}]},'./memory-event-meta':{memoryDateLabel:blank,memoryDateValue:blank},'./token-counter':token,'./settings-storage':{resolveAuxiliaryApiConfig:()=>{throw Error('under-budget embedding must not be called');}}});
+ const services=load('memory-service',{'./memory-entry-parts':{splitMemoryEntry:e=>[e]},'./memory-storage':{loadMemoryEntriesByType:async(_,kind)=>[{id:kind,characterId:'a',content:'OLD_MEMORY',createdAt:'2026-11-09T00:00:00Z',updatedAt:'2026-11-09T00:00:00Z',metadata:{}}]},'./memory-event-meta':{memoryDateLabel:blank,memoryDateValue:blank},'./token-counter':token,'./settings-storage':{resolveAuxiliaryApiConfig:()=>{throw Error('under-budget embedding must not be called');}}});
  check('Long-term under-budget strategy is unchanged',(await services.retrieveMemoriesForPrompt('a','topic',config)).length===1);
  check('Historical long-term excludes later summaries',(await services.retrieveMemoriesForPrompt('a','topic',config,{beforeTimestamp:'2026-11-08T00:00:00Z'})).length===0);
  const meta=load('memory-event-meta',{'./kv-db':kv});meta.revokeMemorySources(['diary:deleted']);
@@ -88,7 +90,6 @@ const wire=messages=>JSON.stringify(provider.buildProviderRequest({apiKey:'test'
  const wvs=load('weverse-live-memory');const start=100000,end=200000;
  const live={id:'live',communityId:'w',hostCharacterIds:['a'],startedAt:start,endedAt:end,status:'ended',title:'GYM',segments:[{id:'s',characterId:'a',kind:'speech',original:'HOST_SPEECH',createdAt:120000}],comments:[]};
  check('WVS ongoing live has no memory',wvs.buildWeverseLiveMemory({...live,status:'live'},'a','W',x=>x).length===0);
- check('WVS official live stays excluded even from manual raw memory',wvs.buildWeverseLiveMemory({...live,official:true},'a','W',x=>x,true).length===0);
  const personalLive={...live,participantPresence:[{characterId:'a',joinedAt:start},{characterId:'user:u',joinedAt:start}]};
  const personal=wvs.buildWeverseLiveMemory(personalLive,'a','W',x=>x,true);
  check('WVS User plus one character is personal',personal.length>0&&personal.every(e=>!e.shared));
@@ -142,13 +143,35 @@ const wire=messages=>JSON.stringify(provider.buildProviderRequest({apiKey:'test'
  check('Budget clipping never mutates saved message',oversized.content.length>8000&&!oversized.content.includes('中间内容未进入'));
  config.shortTermTokenBudget=10000;
  let eventCount=0;
- const notifier=load('native-memory-update',{'./character-storage':{loadCharacters:()=>chars},'./memory-storage':{loadMemoryConfig:()=>({...config,autoSummarizeEnabled:false}),incrementEventCounter:()=>eventCount++}});
+ const notifier=load('native-memory-update',{'./memory-classification':classification,'./character-storage':{loadCharacters:()=>chars},'./memory-storage':{loadMemoryConfig:()=>({...config,autoSummarizeEnabled:false}),incrementEventCounter:()=>eventCount++}});
  notifier.queueNativeMemoryUpdate(['a','a','user:u'],'sms',2);await Promise.resolve();
  check('Native event counting excludes duplicate IDs and noncharacters',eventCount===2);
  config.shortTermAllowedSources={sms:false};notifier.queueNativeMemoryUpdate(['a'],'sms',2);await Promise.resolve();
  check('Disabled native source does not trigger summary event counting',eventCount===2);config.shortTermAllowedSources={};
+ notifier.queueNativeMemoryUpdate(['a'],'ytb',2);await Promise.resolve();check('Independent app activity does not advance automatic summary',eventCount===2);
  check('Local context debugging data is not serialized to provider',!wire(assemble(p)).includes('memoryContext'));
- const intro=load('contact-introduction' ,{'./character-storage':{loadCharacters:()=>chars},'./chat-storage':{loadChatContacts:()=>[{characterId:'a'},{characterId:'b'},{characterId:'c'}]},'./character-world-storage':{characterChatFriends:(a,b)=>a==='a'&&b==='b',getCharacterWorldGroup:()=>({id:'world',memberIds:['a','b','c'],relations:[{fromCharacterId:'a',toCharacterId:'b'}]})}});
- check('Recommendation excludes existing acquaintances and self',intro.introductionCandidates('a').map(c=>c.id).join(',')==='c');
+ let friendship=false;
+ const intro=load('contact-introduction',{'./character-storage':{loadCharacters:()=>[...chars,{id:'d',name:'D'}]},'./chat-storage':{loadChatContacts:()=>['a','b','c','d'].map(characterId=>({characterId}))},'./character-world-storage':{getCharacterWorldGroup:()=>({id:'world',memberIds:['a','b','c'],relations:[{fromCharacterId:'a',toCharacterId:'b'}]}),characterChatFriends:(a,b)=>friendship&&[a,b].sort().join(',')==='a,b'}});
+ check('Existing relation without Chat friendship remains eligible for introduction',intro.introductionCandidates('a').map(c=>c.id).join(',')==='b,c');
+ friendship=true;
+ check('Introduction excludes existing Chat friends, self and other worlds',intro.introductionCandidates('a').map(c=>c.id).join(',')==='c');
+ if(fs.existsSync(path.join(root,'lib/ytb-memory.ts'))){
+  const channels=[{id:'cha',ownerId:'a',ownerType:'character',name:'A'},{id:'chu',ownerId:'u',ownerType:'user',name:'Fan'}];
+  const ytb=load('ytb-memory',{'./character-storage':{loadCharacters:()=>chars}});
+  const s={channels,streams:[{id:'ytlive',channelId:'cha',title:'Solo',saved:true,status:'ended',startedAt:start,endedAt:end,lines:[{id:'hostline',kind:'speech',original:'SOLO_MONOLOGUE',at:120000}],comments:[],calls:[]}],threads:[],groups:[]};
+  const solo=ytb.ytbMemorySources(s,'a').find(source=>source.text.includes('SOLO_MONOLOGUE'));
+  check('YTB solo host is eligible for private replay summary',solo&&!solo.shared);
+  check('YTB saved replay without a summary stays out of memory',ytb.projectYtbMemory(s,'a').length===0);
+  const withSummary={...s,streams:s.streams.map(l=>({...l,memorySummaries:{[solo.cacheKey||solo.channelId]:{fingerprint:solo.fingerprint,content:'YTB_SAVED_SUMMARY',at:end}}}))};
+  check('YTB saved replay projects its summary',ytb.projectYtbMemory(withSummary,'a').some(e=>e.content==='YTB_SAVED_SUMMARY'));
+  check('YTB unsaved live stays out of memory',ytb.projectYtbMemory({...s,streams:s.streams.map(l=>({...l,saved:false}))},'a').length===0);
+  const dm={...s,streams:[],threads:[{id:'dm',peerChannelId:'cha',userChannelId:'user:u',messages:[{id:'m',senderId:'chu',name:'Fan',original:'UNANSWERED_DM',at:120000}]}]};
+  check('YTB unanswered incoming DM is remembered as received',ytb.projectYtbMemory(dm,'a').some(e=>e.content.includes('UNANSWERED_DM')));
+ }
+ const faceQuote={...histories.sa[0],id:'face-quote',role:'user',content:'面对面引用回复',faceToFaceMode:true,mediaType:'quote',mediaData:{quotePreview:'已经说过的话'}};
+ for(const preset of [null,{prompts:[marker]}]){
+  const body=wire(assemble({...p,truncatedHistory:[faceQuote]},'chat',preset));
+  check('Face-to-face quote scene survives rich-media history '+(preset?'preset':'default'),body.includes('[当时为面对面交流]')&&body.includes('面对面引用回复'));
+ }
  console.log(`Cross-app memory regression: ${assertions} checks passed.`);
 })().catch(e=>{console.error(e);process.exitCode=1});

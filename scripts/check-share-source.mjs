@@ -29,7 +29,7 @@ function visit(file) {
   if (visited.has(file)) return;
   visited.add(file);
   const relative = path.relative(root, file).replaceAll(path.sep, '/');
-  assert(!/^(components\/(ytb|offstage)\/|lib\/(ytb-|offstage-|personality-prompt-engine|wish-preset))/.test(relative), `excluded client module reached: ${relative}`);
+  assert(!/^(components\/offstage\/|lib\/(offstage-|personality-prompt-engine|wish-preset))/.test(relative), `excluded client module reached: ${relative}`);
   const ast = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
   const refs = [];
   function scan(node) {
@@ -45,8 +45,9 @@ function visit(file) {
   for (const ref of refs) { const target = resolveImport(file, ref); if (target) visit(target); }
 }
 visit(path.join(root, 'mobile/entry.tsx'));
+assert(visited.has(path.join(root, 'components/ytb/ytb-app.tsx')), 'YouTube is connected to the sharing client');
 assert(visited.has(path.join(root, 'components/netflix/netflix-app.tsx')), 'Netflix remains connected to the client');
 assert(visited.has(path.join(root, 'components/story/story-app-base.tsx')), 'standalone story app remains connected');
 assert(visited.has(path.join(root, 'components/checkphone/checkphone-youtube-page.tsx')), 'Check Phone YouTube remains connected');
 assert(read('lib/weverse-live-memory.ts').includes('if (live.official ||'), 'official Weverse lives stay outside memory');
-console.log(`PASS share source: native identity, bundled origin, ${visited.size} client modules, Netflix and Check Phone retained; excluded YouTube/offstage/personality/WISH/theater stay absent.`);
+console.log(`PASS share source: native identity, bundled origin, ${visited.size} client modules, Netflix and Check Phone retained; YouTube connected; excluded offstage/personality/WISH/theater stay absent.`);

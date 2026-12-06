@@ -18,6 +18,8 @@ export type WeverseProjectionEntry = {
   commentId?: string;
   shared?: boolean;
   sourceKeys?: string[];
+  replayFingerprint?:string;
+  replaySummary?:string;
 };
 
 function storageKey(characterId: string): string {
@@ -182,6 +184,12 @@ export function deleteWeverseLiveMemory(liveId: string): void {
 }
 
 /** A later replay view, not a live presence or a reply task. */
-export function recordWeverseReplaySummary(characterId:string,liveId:string,title:string,summary:string):void {
- upsert(characterId,{id:`weverse_live_replay_${liveId}_${characterId}`,timestamp:new Date().toISOString(),shared:false,sourceKeys:[`wvs:${liveId}`],content:`[Weverse 回放观看] 该角色后来观看了直播《${title}》的整场回放：${summary}`});
+export function cachedWeverseReplaySummary(characterId:string,liveId:string,fingerprint:string):string|undefined{
+ const previous=loadEventsByKey(storageKey(characterId)).find(e=>e.id===`weverse_live_replay_${liveId}_${characterId}`);
+ return previous?.replayFingerprint===fingerprint?previous.replaySummary:undefined;
+}
+export function recordWeverseReplaySummary(characterId:string,liveId:string,title:string,summary:string,fingerprint?:string):void {
+ const id=`weverse_live_replay_${liveId}_${characterId}`;
+ const previous=loadEventsByKey(storageKey(characterId)).find(e=>e.id===id);
+ upsert(characterId,{id,timestamp:previous?.timestamp||new Date().toISOString(),replayFingerprint:fingerprint,replaySummary:summary,shared:false,sourceKeys:[`wvs:${liveId}`],content:`[Weverse 回放观看] 该角色后来观看了直播《${title}》的整场回放：${summary}`});
 }

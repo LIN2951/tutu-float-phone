@@ -292,3 +292,5 @@ function DurationPicker({ value, setValue, custom, setCustom, random = false }: 
 function CountPicker({ value, setValue }: { value: number; setValue: (v: number) => void }) {
   return <div className={styles.field}>每次最多收几题<div className={styles.segment}>{[1, 2, 3, 4, 5].map(count => <button key={count} className={value === count ? styles.selected : ""} onClick={() => setValue(count)}>{count}</button>)}</div><small>这是上限；选 5 题也可能只收到 3 题。</small></div>;
 }
+
+

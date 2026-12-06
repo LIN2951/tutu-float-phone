@@ -39,6 +39,7 @@ export type MemoryConfig = {
         diary?: boolean;
         xiaohongshu?: boolean;
         weverse?: boolean;
+        ytb?: boolean;
         netflix?: boolean;
         interview_magazine?: boolean;
         cocreate?: boolean;
@@ -135,6 +136,7 @@ export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
         diary: true,
         xiaohongshu: true,
         weverse: true,
+        ytb: true,
         interview_magazine: true,
         cocreate: true,
         game: true,
@@ -146,3 +148,4 @@ export const DEFAULT_MEMORY_CONFIG: MemoryConfig = {
         phone: true,
     },
 };
+
