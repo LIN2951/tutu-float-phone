@@ -1,8 +1,10 @@
 /** Explicit material opacity is independent of a palette colour's existing alpha. */
 export function glassMaterialFill(overrides:Record<string,string>,night:boolean):string|null {
  const raw=overrides["--widget-glass-tint"];
- if(raw===undefined||!Number.isFinite(parseFloat(raw)))return null;
- const amount=Math.max(0,Math.min(80,parseFloat(raw)));
+ const clarityRaw=parseFloat(overrides["--widget-glass-clarity"]||"0");
+ const clarity=Number.isFinite(clarityRaw)?Math.max(0,Math.min(1,clarityRaw/100)):0;
+ if((raw===undefined||!Number.isFinite(parseFloat(raw)))&&!clarity)return null;
+ const amount=Math.max(0,Math.min(80,Number.isFinite(parseFloat(raw||""))?parseFloat(raw!):20))*(1-.9*clarity);
  const color=overrides["--c-home-card"]||(night?"rgb(24,26,32)":"rgb(255,255,255)");
  const hex=/^#([0-9a-f]{3,8})$/i.exec(color.trim());
  let opaque=color;
