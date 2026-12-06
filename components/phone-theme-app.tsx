@@ -228,6 +228,12 @@ function ThemeGlassPreview({draft,night}:{draft:ThemeProfile;night:boolean}){
   "--c-home-pink":"rgba(255,160,175,.5)","--c-desktop-icon":"#ffffff",
   "--desktop-shadow-strength":draft.cssOverrides["--desktop-global-shadow"]||(draft.enableGlobalShadows?".5":"0")
  };
+ const clarityRaw=parseFloat(draft.cssOverrides["--widget-glass-clarity"]||"0");
+ const clarity=Number.isFinite(clarityRaw)?Math.max(0,Math.min(1,clarityRaw/100)):0;
+ if(clarity>0){
+  vars["--widget-glass-haze-start"]=String((.10*(1-.85*clarity)).toFixed(3));
+  vars["--widget-glass-haze-end"]=String((.04*(1-.85*clarity)).toFixed(3));
+ }
  const mask=Number((1-(draft.wallpaperOpacity??1)).toFixed(3));
  const previewWallpaper:CSSProperties={...(url?{backgroundColor:"#ffffff",
   backgroundImage:`linear-gradient(rgba(255,255,255,${mask}),rgba(255,255,255,${mask})),url("${url}")`,
@@ -530,18 +536,27 @@ export function PhoneThemeApp({
                     <p className="ts-11 text-[var(--c-text)]">实时预览 · 当前编辑的日间／夜间主题</p>
                     {[
                       {key:"--widget-glass-tint",label:"底色不透明度",min:0,max:80,initial:20,unit:"%"},
-                      {key:"--widget-glass-blur",label:"背景模糊",min:0,max:30,initial:22,unit:"px"},
+                      {key:"--widget-glass-blur",label:"背景模糊",min:-30,max:30,initial:22,unit:"px"},
                       {key:"--widget-glass-saturation",label:"背景饱和度",min:100,max:200,initial:160,unit:"%"},
                       {key:"--widget-glass-highlight",label:"边缘高光",min:0,max:100,initial:25,unit:"%"},
                       {key:"--widget-glass-edge",label:"边缘宽度",min:0,max:2,initial:1,unit:"px"},
                     ].map(item=>{
                       const stored=parseFloat(draft.cssOverrides[item.key]??"");
-                      const value=Number.isFinite(stored)?Math.min(item.max,Math.max(item.min,item.key.endsWith("-highlight")?stored*100:stored)):item.initial;
+                      const savedClear=parseFloat(draft.cssOverrides["--widget-glass-clarity"]??"0");
+                       const value=item.key==="--widget-glass-blur"&&Number.isFinite(savedClear)&&savedClear>0
+                         ? -Math.min(30,Math.round(savedClear*.3))
+                         : Number.isFinite(stored)?Math.min(item.max,Math.max(item.min,item.key.endsWith("-highlight")?stored*100:stored)):item.initial;
                       return <label key={item.key} className="flex flex-col gap-1">
-                        <span className="flex justify-between ts-12"><span>{item.label}</span><span className="tabular-nums">{Math.round(value)}{item.unit}</span></span>
+                        <span className="flex justify-between items-center ts-12"><span className="flex items-center gap-2">{item.label}{item.key==="--widget-glass-saturation"&&<span aria-hidden="true" className="glass-saturation-swatch" style={{filter:`saturate(${value}%)`}}/>}</span><span className="tabular-nums">{item.key==="--widget-glass-blur"&&value<0?`清透 ${Math.abs(Math.round(value))}`:`${Math.round(value)}${item.unit}`}</span></span>
                         <input className="ui-slider w-full" aria-label={item.label} type="range" min={item.min} max={item.max} step={1} value={value} onChange={e=>{
                           const n=Number(e.target.value);
-                          const next={...draft,cssOverrides:{...draft.cssOverrides,[item.key]:item.key.endsWith("-highlight")?String(n/100):n+item.unit}};
+                          const overrides={...draft.cssOverrides};
+                          if(item.key==="--widget-glass-blur"){
+                            overrides[item.key]=`${Math.max(0,n)}px`;
+                            if(n<0)overrides["--widget-glass-clarity"]=`${Math.round(-n*100/30)}%`;
+                            else delete overrides["--widget-glass-clarity"];
+                          }else overrides[item.key]=item.key.endsWith("-highlight")?String(n/100):n+item.unit;
+                          const next={...draft,cssOverrides:overrides};
                           onDraftChange(next);
                         }}/>
                       </label>;
@@ -549,12 +564,13 @@ export function PhoneThemeApp({
                     <div className="glass-material-actions">
                       <button type="button" className="glass-material-action glass-material-reset" onClick={()=>{
                         const cssOverrides={...draft.cssOverrides};
-                        for(const key of ["--widget-glass-tint","--widget-glass-blur","--widget-glass-saturation","--widget-glass-highlight","--widget-glass-edge"])delete cssOverrides[key];
+                        for(const key of ["--widget-glass-tint","--widget-glass-blur","--widget-glass-clarity","--widget-glass-saturation","--widget-glass-highlight","--widget-glass-edge"])delete cssOverrides[key];
                         const next={...draft,cssOverrides};onDraftChange(next);void onApply(next);
                       }}><RotateCcw size={15} aria-hidden="true"/>恢复默认</button>
                       <button type="button" className="glass-material-action glass-material-save" onClick={()=>{void onApply(draft);onNotice("玻璃材质已保存");}}><Save size={15} aria-hidden="true"/>保存材质</button>
                     </div>
-                    <p className="ts-11 text-[var(--c-text)]">适用于玻璃模式的小组件、图标外罩、文件夹和 Dock；透明样式及自定义皮肤保持原样。</p>
+                    <p className="ts-11 text-[var(--c-text)]">0px 为原始清晰度；向左减少雾面底色，向右增加背景模糊。背景饱和度只增强原有颜色，灰白色壁纸变化不明显。</p>
+                     <p className="ts-11 text-[var(--c-text)]">适用于玻璃模式的小组件、图标外罩、文件夹和 Dock；透明样式及自定义皮肤保持原样。</p>
                   </div>
                 </details>
                 <div className="menu-item desktop-grid-setting">
