@@ -79,9 +79,9 @@
 :is(.phone-shell[data-widget-effect="glass"],.theme-glass-preview) .widget-glass:not(.widget-freestyle) > div:not(.wg-ios-menu):not(.wg-large-time):not(.wg-mood-pill) {
   background:
     linear-gradient(135deg,
-      rgba(255, 255, 255, .10),
+      rgba(255, 255, 255, var(--widget-glass-haze-start, .10)),
       color-mix(in srgb, var(--c-home-pink, #f8bbd0) 5%, transparent),
-      rgba(255, 255, 255, .04)),
+      rgba(255, 255, 255, var(--widget-glass-haze-end, .04))),
     var(--widget-glass-fill,color-mix(in srgb, var(--c-home-card, rgba(255, 255, 255, 0.85)) var(--widget-glass-tint, 20%), transparent));
   position: relative;
   overflow: hidden;
@@ -1793,9 +1793,9 @@
   height: fit-content;
   background:
     linear-gradient(135deg,
-      rgba(255, 255, 255, .10),
+      rgba(255, 255, 255, var(--widget-glass-haze-start, .10)),
       color-mix(in srgb, var(--c-home-pink, #f8bbd0) 5%, transparent),
-      rgba(255, 255, 255, .04)),
+      rgba(255, 255, 255, var(--widget-glass-haze-end, .04))),
     var(--widget-glass-fill,color-mix(in srgb, var(--c-home-card, rgba(255, 255, 255, 0.85)) var(--widget-glass-tint, 20%), transparent));
   backdrop-filter: blur(var(--widget-glass-blur, 22px)) saturate(var(--widget-glass-saturation, 160%));
   -webkit-backdrop-filter: blur(var(--widget-glass-blur, 22px)) saturate(var(--widget-glass-saturation, 160%));
@@ -2318,9 +2318,9 @@
 .phone-shell[data-widget-effect="glass"] .wg-mood-bubble {
   background:
     linear-gradient(135deg,
-      rgba(255, 255, 255, .10),
+      rgba(255, 255, 255, var(--widget-glass-haze-start, .10)),
       color-mix(in srgb, var(--c-home-pink, #f8bbd0) 5%, transparent),
-      rgba(255, 255, 255, .04)),
+      rgba(255, 255, 255, var(--widget-glass-haze-end, .04))),
     var(--widget-glass-fill,color-mix(in srgb, var(--c-home-card, rgba(255, 255, 255, 0.85)) var(--widget-glass-tint, 20%), transparent));
   backdrop-filter: blur(var(--widget-glass-blur, 22px)) saturate(var(--widget-glass-saturation, 160%));
   -webkit-backdrop-filter: blur(var(--widget-glass-blur, 22px)) saturate(var(--widget-glass-saturation, 160%));
