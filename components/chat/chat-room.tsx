@@ -833,7 +833,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
     };
     // Tapping send must not steal focus from the textarea: losing it hides the keyboard,
     // which resizes the page right as the message goes out (the lag and the jump).
-    const keepInputFocus = (event: React.PointerEvent) => {
+    const keepInputFocus = (event: React.MouseEvent) => {
         if (document.activeElement === textareaRef.current) event.preventDefault();
     };
 
@@ -1017,7 +1017,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                 </button>
                 <button
                     onClick={handleSubmit}
-                    onPointerDown={keepInputFocus}
+                    onMouseDown={keepInputFocus}
                     disabled={!isGenerating && !inputText.trim()}
                     style={textInputDisabled && !isGenerating ? { opacity: 0.35 } : undefined}
                     className="ui-bare-btn text-[var(--c-text)]"
@@ -1036,7 +1036,7 @@ const ChatTextInputBar = memo(forwardRef<ChatTextInputHandle, {
                 </button>
                 {!isGenerating && (
                     <button
-                        onPointerDown={keepInputFocus}
+                        onMouseDown={keepInputFocus}
                         className="ui-bare-btn text-[var(--c-text)]"
                         title={isSpectator && inputText.trim() ? "用这条导演指令生成下一轮" : (!memberInputLocked && inputText.trim() ? "发送输入框内容并触发回复" : "触发 AI 主动回复")}
                         onClick={() => {
@@ -1331,11 +1331,40 @@ export function ChatRoom({ session, onBack, onDeleted, active = true }: ChatRoom
     const [pendingOfflineUserText, setPendingOfflineUserText] = useState("");
     const [isOfflineGenerating, setIsOfflineGenerating] = useState(false);
     // 流式生成预览：线上（单聊/群聊）与线下各一份，生成中实时刷新，结束后清空
-    const [streamPreview, setStreamPreview] = useState<null | {
+    type StreamPreviewValue = null | {
         /** 单聊：按空行定型的分段气泡列表，最后一段在打字 */
         texts?: string[];
         parts?: { characterId: string; characterName: string; texts: string[] }[];
-    }>(null);
+    };
+    const [streamPreview, setStreamPreviewNow] = useState<StreamPreviewValue>(null);
+    // The whole message list re-renders for every preview update, so cap them at ~8 per second.
+    // Clearing the preview always goes through at once.
+    const previewTimerRef = useRef(0);
+    const previewPendingRef = useRef<StreamPreviewValue>(null);
+    const previewAtRef = useRef(0);
+    const setStreamPreview = useCallback((value: StreamPreviewValue) => {
+        window.clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = 0;
+        if (value === null) {
+            previewPendingRef.current = null;
+            previewAtRef.current = 0;
+            setStreamPreviewNow(null);
+            return;
+        }
+        const wait = 120 - (performance.now() - previewAtRef.current);
+        if (wait <= 0) {
+            previewAtRef.current = performance.now();
+            setStreamPreviewNow(value);
+            return;
+        }
+        previewPendingRef.current = value;
+        previewTimerRef.current = window.setTimeout(() => {
+            previewTimerRef.current = 0;
+            previewAtRef.current = performance.now();
+            setStreamPreviewNow(previewPendingRef.current);
+        }, wait);
+    }, []);
+    useEffect(() => () => window.clearTimeout(previewTimerRef.current), []);
     const [offlineStreamPreview, setOfflineStreamPreview] = useState<null | { content: string; summary: string }>(null);
     const streamAccumRef = useRef("");
     const offlineStreamAccumRef = useRef("");
@@ -2293,11 +2322,9 @@ export function ChatRoom({ session, onBack, onDeleted, active = true }: ChatRoom
             // Wait for all images inside the scroll container to finish loading, then scroll once
             const imgs = Array.from(el.querySelectorAll("img"));
             const pending = imgs.filter(img => !img.complete);
-            console.log(`[SCROLL] imgs total=${imgs.length}, pending=${pending.length}`);
 
             if (pending.length === 0) {
                 el.scrollTop = el.scrollHeight;
-                console.log(`[SCROLL] done (no pending), sH=${el.scrollHeight}`);
             } else {
                 let loaded = 0;
                 const onDone = () => {
@@ -2305,7 +2332,6 @@ export function ChatRoom({ session, onBack, onDeleted, active = true }: ChatRoom
                     if (loaded >= pending.length) {
                         if (initialScrollVersionRef.current !== scrollVersion || loadingMoreRef.current) return;
                         el.scrollTop = el.scrollHeight;
-                        console.log(`[SCROLL] done (all loaded), sH=${el.scrollHeight}`);
                     }
                 };
                 for (const img of pending) {

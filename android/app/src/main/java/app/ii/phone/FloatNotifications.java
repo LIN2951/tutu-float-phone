@@ -47,6 +47,9 @@ final class FloatNotifications {
         Person.Builder personBuilder=new Person.Builder().setName(title==null||title.isEmpty()?"消息":title);
         if (icon!=null) personBuilder.setIcon(IconCompat.createWithBitmap(icon));
         Person sender=personBuilder.build();
+        // The reader ("me") must be a different person from the sender, or the system draws the
+        // character's own lines as messages I sent.
+        Person me=new Person.Builder().setName("我").build();
         long now=System.currentTimeMillis();
         NotificationCompat.MessagingStyle style=null;
         if (Build.VERSION.SDK_INT>=23) {
@@ -59,12 +62,13 @@ final class FloatNotifications {
                 }
             } catch (Exception ignored) {}
         }
-        if (style==null) style=new NotificationCompat.MessagingStyle(sender);
+        boolean existing=style!=null;
+        if (style==null) style=new NotificationCompat.MessagingStyle(me);
         style.addMessage(body, now, sender);
         // Keep the thread short: the latest messages are what matters.
         java.util.List<NotificationCompat.MessagingStyle.Message> history=style.getMessages();
         if (history.size()>6) {
-            NotificationCompat.MessagingStyle trimmed=new NotificationCompat.MessagingStyle(sender);
+            NotificationCompat.MessagingStyle trimmed=new NotificationCompat.MessagingStyle(me);
             for (NotificationCompat.MessagingStyle.Message m : history.subList(history.size()-6, history.size())) trimmed.addMessage(m);
             style=trimmed;
         }
@@ -77,7 +81,7 @@ final class FloatNotifications {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(Notification.DEFAULT_ALL)
-            .setOnlyAlertOnce(false)
+            .setOnlyAlertOnce(existing)
             .setWhen(now).setShowWhen(true)
             .setAutoCancel(true);
         if (icon!=null) builder.setLargeIcon(icon);
