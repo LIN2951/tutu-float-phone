@@ -3267,13 +3267,17 @@ async function mcpRequest(
  * 401 分流：同一个状态码可能来自三个完全不同的地方，指错路会让用户在
  * 「OAuth 授权」按钮上打转（服务器不支持 OAuth 时那条路是死胡同）。
  */
-function describeMcpUnauthorized(wwwAuthenticate: string | undefined, bodyText: string): string {
+function describeMcpUnauthorized(wwwAuthenticate: string | undefined, bodyText: string, hasCredentials = false): string {
     // 托管部署下 middleware 对 /api/tool-proxy 的登录拦截——和 MCP 服务器无关
     if (bodyText.includes("请先登录")) {
         return "鉴权失败（401）：应用登录已过期，请刷新页面重新登录后再试（与 MCP 服务器配置无关）。";
     }
-    // 标准 MCP OAuth 服务器会带 WWW-Authenticate 头，此时点授权按钮才是正解
-    if (wwwAuthenticate) {
+    if (hasCredentials) {
+        return "MCP 鉴权失败（401）：服务器未接受当前访问凭证。请核对 Token 是否完整、有效且具有该 MCP 的权限；"
+            + "“已配置 Token”只表示本地已填写，不表示服务器验证通过。支持 OAuth 的服务也可尝试重新授权。";
+    }
+    // A Bearer challenge alone does not imply that an interactive OAuth endpoint exists.
+    if (wwwAuthenticate && /resource_metadata\s*=|\boauth\b/i.test(wwwAuthenticate)) {
         return "需要 OAuth 授权。请在设置中点击「授权」按钮。";
     }
     return "鉴权失败（401）：Token 可能无效或已过期。本地工具类 MCP 通常不支持 OAuth，"
@@ -3309,7 +3313,7 @@ async function mcpInitialize(server: McpServerConfig, signal?: AbortSignal): Pro
 
     // Handle 401 — 按来源分流：应用登录网关 / 真 OAuth 服务器 / Token 失效
     if (initRes.error?.code === 401) {
-        return { success: false, error: describeMcpUnauthorized(initRes.headers["www-authenticate"], initRes.error.message) };
+        return { success: false, error: describeMcpUnauthorized(initRes.headers["www-authenticate"], initRes.error.message, Object.keys(authHeaders).some(key => key.toLowerCase() === "authorization")) };
     }
 
     if (initRes.error) {
@@ -3386,21 +3390,25 @@ async function ensureTokenFresh(server: McpServerConfig, signal?: AbortSignal): 
 
 /** 用户常把 "Bearer xxx" 整段粘进 Token 栏，发出去会变成 "Bearer Bearer xxx"——这里兜底剥掉前缀。 */
 function bearerAuthValue(accessToken: string): string {
-    return `Bearer ${accessToken.replace(/^bearer\s+/i, "")}`;
+    return `Bearer ${accessToken.trim().replace(/^bearer\s+/i, "").trim()}`;
+}
+
+function setMcpHeader(headers: Record<string, string>, name: string, value: string): void {
+    for (const key of Object.keys(headers)) if (key.toLowerCase() === name.toLowerCase()) delete headers[key];
+    headers[name] = value;
 }
 
 function buildMcpAuthHeaders(server: McpServerConfig): Record<string, string> {
     const headers: Record<string, string> = cleanHeaders(server.headers);
-    if (server.accessToken) {
-        headers["Authorization"] = bearerAuthValue(server.accessToken);
+    if (server.accessToken?.trim()) {
+        setMcpHeader(headers, "Authorization", bearerAuthValue(server.accessToken));
     }
     return headers;
 }
 
 function getMcpSessionHeaders(server: McpServerConfig): Record<string, string> {
-    const headers: Record<string, string> = cleanHeaders(server.headers);
-    if (server.sessionId) headers["Mcp-Session-Id"] = server.sessionId;
-    if (server.accessToken) headers["Authorization"] = bearerAuthValue(server.accessToken);
+    const headers = buildMcpAuthHeaders(server);
+    if (server.sessionId) setMcpHeader(headers, "Mcp-Session-Id", server.sessionId);
     return headers;
 }
 
@@ -3539,7 +3547,7 @@ async function resolveMcpOAuthMetadata(
         }
     }
 
-    throw new Error("无法发现 OAuth 授权端点——该服务器可能不支持 OAuth。若已有 Token，直接填入「访问 Token」即可，无需授权。");
+    throw new Error("未找到可访问的 OAuth 授权端点。可能是授权元数据被服务器拒绝、网络不可达，或该服务不提供交互授权；不能仅据此判断 MCP 已损坏。若服务商提供手动访问 Token，请填写最新有效值后重新发现工具。");
 }
 
 function persistMcpOAuthState(server: McpServerConfig): void {

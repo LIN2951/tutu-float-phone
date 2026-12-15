@@ -86,6 +86,20 @@ export function fitContextText(text: string, budget: number): string {
     return low ? text.slice(0, Math.ceil(low / 2)) + notice + text.slice(text.length - Math.floor(low / 2)) : "[内容超出本轮预算]";
 }
 
+/** Cut oldest ordinary records first; the submitted input may exceed the history budget on its own. */
+function keepBudgetedPromptPool<T extends { tokens: number; msgIdx?: number }>(
+    pool: T[], budget: number, history: ChatMessage[], protectedIds?: ReadonlySet<string>,
+): T[] {
+    if (budget <= 0) return pool;
+    let total = pool.reduce((sum, item) => sum + item.tokens, 0);
+    if (total <= budget) return pool;
+    return pool.filter(item => {
+        if (total <= budget || (item.msgIdx !== undefined && protectedIds?.has(history[item.msgIdx].id))) return true;
+        total -= item.tokens;
+        return false;
+    });
+}
+
 export type NativeTimelineEntry = {
     transient?: boolean;
     memoryEventGroup?: string;
@@ -1088,6 +1102,7 @@ export function prepareShortTermContext(
         promptTimestampOptions?: PromptTimestampOptions;
         /** Optional per-call cap. SMS uses this to keep short-message history lean even when global memory budgets are very large. */
         tokenBudgetOverride?: number;
+        protectedOnlineInputIds?: ReadonlySet<string>;
     },
 ): {
     recentBlocks: RecentBlock[];
@@ -1117,7 +1132,9 @@ export function prepareShortTermContext(
     const wbActivationContext = timeline.slice(-10).map(e => e.content).join("\n");
     const budget = options?.tokenBudgetOverride ?? memConfig.shortTermTokenBudget;
     const currentTag = getFeatureTag(appId);
-    const history = (options?.history ?? []).filter(m => !options?.beforeTimestamp || m.createdAt <= options.beforeTimestamp).map(m => ({...m, content: fitContextText(m.content, budget > 0 ? Math.max(1,budget - 4) : 0)}));
+    const protectedIds = options?.protectedOnlineInputIds;
+    const history = (options?.history ?? []).filter(m => !options?.beforeTimestamp || m.createdAt <= options.beforeTimestamp)
+        .map(m => ({ ...m, content: protectedIds?.has(m.id) ? m.content : fitContextText(m.content, budget > 0 ? Math.max(1,budget - 4) : 0) }));
     const suppliedIds = new Set([...history.map(m => m.id), ...(options?.excludeEntryIds || [])]);
     timeline = timeline.filter(e => !suppliedIds.has(e.id));
     const characterName = loadCharacters().find(c => c.id === characterId)?.name ?? "角色";
@@ -1295,21 +1312,12 @@ export function prepareShortTermContext(
 
     pool.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
 
-    // Truncate from oldest until within budget
-    let total = pool.reduce((sum, p) => sum + p.tokens, 0);
-    let startIdx = 0;
-    if (budget > 0) {
-        while (total > budget && startIdx < pool.length) {
-            total -= pool[startIdx].tokens;
-            startIdx++;
-        }
-    }
+    const survivingPool = keepBudgetedPromptPool(pool, budget, history, protectedIds);
 
     // Determine survivors
     const survivingEntryIds = new Set<string>();
     const survivingMsgIndices = new Set<number>();
-    for (let i = startIdx; i < pool.length; i++) {
-        const p = pool[i];
+    for (const p of survivingPool) {
         if (p.kind === "entry") survivingEntryIds.add(p.entryId);
         else survivingMsgIndices.add(p.msgIdx);
     }
@@ -1343,8 +1351,7 @@ export function prepareShortTermContext(
     }
 
     const unifiedRecentItems: UnifiedRecentItem[] = [];
-    for (let i = startIdx; i < pool.length; i++) {
-        const item = pool[i];
+    for (const item of survivingPool) {
         if (item.kind === "entry") {
             const meta = entryMeta.get(item.entryId);
             if (!meta) continue;
@@ -1387,6 +1394,8 @@ export function prepareGroupShortTermContext(
         excludeGroupSessionId?: string;
         excludeOfflineSessionId?: string;
         includeNativeToolHistory?: boolean;
+        tokenBudgetOverride?: number;
+        protectedOnlineInputIds?: ReadonlySet<string>;
         excludeEntryIds?:string[];
         timeAware?: boolean;
         promptTimestampOptions?: PromptTimestampOptions;
@@ -1433,7 +1442,8 @@ export function prepareGroupShortTermContext(
     ].sort((a, b) => a.timestamp.localeCompare(b.timestamp));
     const wbActivationContext = activationPool.slice(-10).map(item => item.content).join("\n");
 
-    const budget = memConfig.shortTermTokenBudget;
+    const budget = options?.tokenBudgetOverride ?? memConfig.shortTermTokenBudget;
+    const protectedIds = options?.protectedOnlineInputIds;
 
     const raw: { tag: string; order: number; entries: NativeTimelineEntry[] }[] = [];
 
@@ -1579,18 +1589,10 @@ export function prepareGroupShortTermContext(
 
     pool.sort((a, b) => a.timestamp.localeCompare(b.timestamp));
 
-    let total = pool.reduce((sum, item) => sum + item.tokens, 0);
-    let startIdx = 0;
-    if (budget > 0) {
-        while (total > budget && startIdx < pool.length) {
-            total -= pool[startIdx].tokens;
-            startIdx++;
-        }
-    }
+    const survivingPool = keepBudgetedPromptPool(pool, budget, history, protectedIds);
 
     const survivingMsgIndices = new Set<number>();
-    for (let i = startIdx; i < pool.length; i++) {
-        const item = pool[i];
+    for (const item of survivingPool) {
         if (item.kind === "history") {
             survivingMsgIndices.add(item.msgIdx);
         }
@@ -1605,8 +1607,7 @@ export function prepareGroupShortTermContext(
     });
 
     const unifiedRecentItems: UnifiedRecentItem[] = [];
-    for (let i = startIdx; i < pool.length; i++) {
-        const item = pool[i];
+    for (const item of survivingPool) {
         if (item.kind === "entry") {
             const entry = entryMeta.get(item.entryId);
             if (!entry) continue;

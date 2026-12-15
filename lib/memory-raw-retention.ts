@@ -50,7 +50,7 @@ function newestWindow(records: RawItem[], eligible: boolean[], limit: number): S
 }
 /** Only omit a raw item when the exact revision is covered by a summary actually recalled
  * for every actor who knew that item. No deletions, network calls, or guessing legacy provenance. */
-export function pruneSummarizedRaw(items: UnifiedRecentItem[], history: ChatMessage[], recalls: ActorRecall[], config: MemoryConfig, appId: string): UnifiedRecentItem[] {
+export function pruneSummarizedRaw(items: UnifiedRecentItem[], history: ChatMessage[], recalls: ActorRecall[], config: MemoryConfig, appId: string, protectedOnlineInputIds?: ReadonlySet<string>): UnifiedRecentItem[] {
     if (!items.length || !recalls.length) return items;
     const actors=recalls.map(r=>r.id), maps=new Map(recalls.map(r=>[r.id,coverage(r.entries)]));
     const lastHistory = [...items].reverse().find(i=>i.kind==="history");
@@ -59,7 +59,7 @@ export function pruneSummarizedRaw(items: UnifiedRecentItem[], history: ChatMess
         const m=history[item.historyIndex];
         const isChat=appId==="chat"||appId==="group_chat";
         return {key:isChat&&m?(appId==="group_chat"?`chat:group:${m.sessionId}:${m.id}`:`chat:direct::${m.id}`):undefined,version:m?chatMemoryRawVersion(m):undefined,
-          daily:isChat,stream:m?`chat:${m.sessionId}`:undefined,side:m?.role,units:1,actors,protected:item===lastHistory||!m||m.role==="system"||Boolean(m.mediaType?.startsWith('tool_')||m.nativeToolResult)};
+          daily:isChat,stream:m?`chat:${m.sessionId}`:undefined,side:m?.role,units:1,actors,protected:item===lastHistory||!m||protectedOnlineInputIds?.has(m.id)||m.role==="system"||Boolean(m.mediaType?.startsWith('tool_')||m.nativeToolResult)};
     });
     const has=(r:RawItem,mode:"auto"|"manual")=>!!r.key&&!!r.version&&r.actors.length>0&&r.actors.every(id=>maps.get(id)?.[mode].get(r.key!)?.has(r.version!));
     const auto=rows.map(r=>has(r,"auto")), manual=rows.map(r=>has(r,"manual"));

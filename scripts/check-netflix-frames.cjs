@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),ts=require('typescript');
 function load(file,stubs={}){const m={exports:{}};const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;new Function('require','module','exports',code)(id=>{assert(id in stubs,id);return stubs[id]},m,m.exports);return m.exports;}
 let enabled=true,sent=[],group=false,buildOptions,reported;
-const adapter=load('lib/llm-provider-adapter.ts',{'./personality-prompt-engine':{getPersonalityReport:()=>undefined},'./generation-parameters':{resolveEnabledGenerationParameters:()=>new Set()},'./api-helpers':{buildChatCompletionsUrl:url=>url+'/chat/completions',buildRequestHeaders:()=>({}),determineBaseUrl:c=>c.baseUrl,isNativeAnthropicApi:c=>c.provider==='anthropic',isNativeGoogleApi:c=>c.provider==='gemini'}});
+const adapter=load('lib/llm-provider-adapter.ts',{'./online-input-integrity':load('lib/online-input-integrity.ts'),'./personality-prompt-engine':{getPersonalityReport:()=>undefined},'./generation-parameters':{resolveEnabledGenerationParameters:()=>new Set()},'./api-helpers':{buildChatCompletionsUrl:url=>url+'/chat/completions',buildRequestHeaders:()=>({}),determineBaseUrl:c=>c.baseUrl,isNativeAnthropicApi:c=>c.provider==='anthropic',isNativeGoogleApi:c=>c.provider==='gemini'}});
 const request=async(config,preset,messages)=>{
  sent=messages;
  for(const provider of ['openai','anthropic','gemini']){

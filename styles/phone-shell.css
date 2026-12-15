@@ -338,7 +338,7 @@
 }
 
 .status-signal {
-  width: 17px;
+  width: 18px;
   height: 12px;
   display: block;
   color: var(--status-bar-color);
@@ -354,8 +354,8 @@
 }
 
 .status-battery {
-  width: 26px;
-  height: 12px;
+  width: 28px;
+  height: 13.5px;
   display: block;
   color: var(--status-bar-color);
   transition: color 0.3s ease;

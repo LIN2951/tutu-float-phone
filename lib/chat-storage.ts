@@ -1,3 +1,4 @@
+import { prepareImageBatchTextRows, usesStoredTextForImageBatch, type ImageBatchScope, type ImageBatchTextPatch } from "./chat-image-batch-edit";
 import {loadChatNightMode} from "./chat-appearance";
 import {commitChatMemory} from "./chat-memory-commit";
 import { rememberReceivedSticker } from "./custom-sticker-storage";
@@ -139,6 +140,8 @@ export type NativeToolCallRecord = { id: string; name: string; args: Record<stri
 export type NativeToolResultRecord = { toolCallId: string; name: string; content: string };
 
 export type ChatMessage = {
+    /** Ephemeral prompt input; ordinary stored history never carries this flag. */
+    offlineCurrentInput?: true;
     faceToFaceMode?: true;
     faceToFaceKind?: "speech" | "action";
     id: string;
@@ -153,6 +156,7 @@ export type ChatMessage = {
     responseRoundId?: string; // Group-chat whole-round id shared across all bubbles in one assistant turn
     toolExecutionId?: string; // Links visible tool attachments to their persisted tool result
     editableResponseText?: string; // Processed text shown in the reply editor
+    imageBatchTextEdited?: true; // Stored text is authoritative; never re-render this batch from old raw directives.
     isRetracted?: boolean;
     mediaType?: "image" | "audio" | "video"
         | "red_packet" | "transfer" | "location"
@@ -2594,6 +2598,38 @@ export function updateChatMessageTranslation(messageId: string, expected: string
     return changed;
 }
 
+/** Commit text-only changes as a single Dexie transaction, without ever
+ * including any current photo, album reference or generation state in the write. */
+export async function saveImageBatchText(scope: ImageBatchScope, patches: readonly ImageBatchTextPatch[]): Promise<ChatMessage[]> {
+    const proposed = prepareImageBatchTextRows(_messagesCache, scope, patches);
+    if (!proposed.length) return [];
+    const changed = await chatDb.transaction("rw", chatDb.messages, async () => {
+        const stored = await chatDb.messages.bulkGet(patches.map(patch => patch.id));
+        const latest = prepareImageBatchTextRows(stored.filter((row): row is ChatMessage => !!row), scope, patches);
+        await chatDb.messages.bulkPut(latest);
+        return latest;
+    });
+    const byId = new Map(changed.map(row => [row.id, row]));
+    // Merge only these two fields. A photo retry, read status update, or other
+    // media completion that landed while the write was pending is left alone.
+    _messagesCache = _messagesCache.map(row => {
+        const patch = byId.get(row.id);
+        return patch && !row.isRetracted ? { ...row, content: patch.content, imageBatchTextEdited: true } : row;
+    });
+    const last = getLastVisibleSessionMessage(scope.sessionId);
+    if (last && byId.has(last.id)) {
+        const sessions = loadChatSessions();
+        const session = sessions.find(item => item.id === scope.sessionId);
+        if (session?.lastMessageId === last.id) {
+            session.lastMessagePreview = getChatMessagePreview(last);
+            saveChatSessions(sessions);
+        }
+    }
+    for (const row of changed) emitChatPluginEvent("message.updated", { id: row.id, patch: { content: row.content } });
+    if (typeof window !== "undefined" && changed.length) window.dispatchEvent(new CustomEvent("chat-messages-updated", {detail:{sessionId:scope.sessionId}}));
+    return changed;
+}
+
 export function replaceResponseBatchWithParts(
     sessionId: string,
     responseBatchId: string,
@@ -2620,7 +2656,7 @@ export function replaceResponseBatchWithParts(
     const batchMessages = _loadAllMessages()
         .filter(m => m.sessionId === sessionId && m.responseBatchId === responseBatchId)
         .sort(compareChatMessages);
-    if (batchMessages.length === 0) return [];
+    if (batchMessages.length === 0 || usesStoredTextForImageBatch(batchMessages)) return [];
 
     const firstMessage = batchMessages[0];
     const baseOrder = getStableMessageOrder(firstMessage) ?? getNextMessageOrder(sessionId);
@@ -2752,7 +2788,7 @@ export function replaceGroupResponseRound(
     const roundMessages = _loadAllMessages()
         .filter(m => m.sessionId === sessionId && m.responseRoundId === responseRoundId)
         .sort(compareChatMessages);
-    if (roundMessages.length === 0) return [];
+    if (roundMessages.length === 0 || usesStoredTextForImageBatch(roundMessages)) return [];
 
     const firstMessage = roundMessages[0];
     const baseOrder = getStableMessageOrder(firstMessage) ?? getNextMessageOrder(sessionId);

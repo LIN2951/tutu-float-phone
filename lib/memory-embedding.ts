@@ -4,6 +4,8 @@
 import type { ApiConfig } from "./settings-types";
 import type { MemoryEntry, MemorySearchResult } from "./memory-types";
 import { determineBaseUrl, buildRequestHeaders } from "./api-helpers";
+import { fetchExternalApi } from "./android-native-api";
+import { fetchWebApi } from "./web-api-transport";
 import {beginDebugTokenRound,finishDebugTokenRound,failDebugTokenRound,setDebugPromptSnapshot} from "./debug-store";
 
 // ── Provider → Embedding Model Mapping ──
@@ -39,12 +41,12 @@ export function resolveEmbeddingModel(apiConfig: Pick<ApiConfig, "provider" | "d
 type EmbeddingOutcome={value:number[]|null;error?:unknown};
 const embeddingRequests=new Map<string,{expires:number;promise:Promise<EmbeddingOutcome>}>();
 /** Share identical in-flight work, retain successful recall briefly, and cool down failures. */
-export async function generateEmbedding(text:string,apiConfig:ApiConfig,options:{throwOnError?:boolean}={}):Promise<number[]|null>{
-    const key=JSON.stringify([apiConfig,resolveEmbeddingModel(apiConfig),text]);
+export async function generateEmbedding(text:string,apiConfig:ApiConfig,options:{throwOnError?:boolean;nativeTransport?:boolean}={}):Promise<number[]|null>{
+    const key=JSON.stringify([apiConfig,resolveEmbeddingModel(apiConfig),text,Boolean(options.nativeTransport)]);
     let entry=embeddingRequests.get(key);
     if(!entry||entry.expires<=Date.now()){
         const next={expires:Infinity,promise:null as unknown as Promise<EmbeddingOutcome>};
-        next.promise=requestEmbedding(text,apiConfig,{throwOnError:true}).then(value=>{
+        next.promise=requestEmbedding(text,apiConfig,{throwOnError:true,nativeTransport:options.nativeTransport}).then(value=>{
             next.expires=Date.now()+300000;return {value};
         },error=>{next.expires=Date.now()+60000;return {value:null,error};});
         embeddingRequests.set(key,next);entry=next;
@@ -58,7 +60,7 @@ export async function generateEmbedding(text:string,apiConfig:ApiConfig,options:
 async function requestEmbedding(
     text: string,
     apiConfig: ApiConfig,
-    options: { throwOnError?: boolean } = {}
+    options: { throwOnError?: boolean; nativeTransport?: boolean } = {}
 ): Promise<number[] | null> {
     const fail = (message: string): null => {
         if (options.throwOnError) throw new Error(message);
@@ -85,7 +87,7 @@ async function requestEmbedding(
         setDebugPromptSnapshot(snapshot);beginDebugTokenRound(snapshot);
     }
     try {
-        const res = await fetch(url, {
+        const res = await (options.nativeTransport ? fetchExternalApi : fetchWebApi)(url, {
             method: "POST",
             headers,
             body: JSON.stringify({
